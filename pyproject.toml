@@ -15,6 +15,9 @@ dependencies = [
     "requests>=2.32.4",
     "beautifulsoup4>=4.12",
     "fastapi>=0.115",
+    # FastAPI 0.165 calls opentelemetry's old get_logger signature, which 1.46 changed:
+    # every request returns 500. Drop the cap once FastAPI supports 1.46.
+    "opentelemetry-api<1.46",
     "uvicorn[standard]>=0.30",
     "watchfiles>=0.20",
     "websockets>=11.0",

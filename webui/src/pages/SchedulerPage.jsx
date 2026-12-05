@@ -41,6 +41,26 @@ const PAYLOAD_FIELDS = {
 }
 const MAX_PAYLOAD_CHARS = 512
 
+// Task types that stop and start the server on their own: saving or enabling
+// one asks first, so a start at 4 am is never news to the admin.
+const STARTS_SERVER = {
+  restart: 'restarts the server',
+  update: 'stops the server, updates DayZ and the mods, and starts it again',
+  wipe: 'stops the server, deletes persistence, and starts it again',
+}
+
+// The confirm for a task that starts the server, or null for one that does not.
+function startConfirm(type, schedule) {
+  if (!STARTS_SERVER[type]) return null
+  return {
+    title: 'This task starts the server',
+    message:
+      `Every time it runs${schedule ? ` (${schedule.replace(/\.$/, '')})` : ''}, this task ${STARTS_SERVER[type]}, ` +
+      'whether or not anyone is at the panel. Players on the server are disconnected while it is down.',
+    confirmLabel: 'Schedule it',
+  }
+}
+
 // Shown under the type picker. Only types with something non-obvious to say.
 const TASK_TYPE_HINTS = {
   update:
@@ -269,6 +289,12 @@ export default function SchedulerPage() {
       return
     }
     const options = field ? { [field.key]: formPayload.trim() } : {}
+    // Asked when a task that starts the server is new, or becomes one, or is
+    // switched on here; a plain edit of one already running is not asked again.
+    const before = editingId === null ? null : tasks.find((t) => t.id === editingId)
+    const fresh = !before || before.task_type !== formType || !before.enabled
+    const ask = formEnabled && fresh ? startConfirm(formType, cronDescription) : null
+    if (ask && !(await confirm(ask))) return
     try {
       if (editingId === null) {
         if (!formId.trim()) return
@@ -295,6 +321,8 @@ export default function SchedulerPage() {
   }
 
   async function toggleEnabled(task) {
+    const ask = task.enabled ? null : startConfirm(task.task_type, task.description)
+    if (ask && !(await confirm(ask))) return
     try {
       await api.put(`/api/schedule/${encodeURIComponent(task.id)}`, { enabled: !task.enabled })
       // The open edit form sends `enabled` on Save, which undid this toggle.

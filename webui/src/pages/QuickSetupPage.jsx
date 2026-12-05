@@ -767,7 +767,7 @@ export default function QuickSetupPage() {
       <ConfirmModal
         open={pending !== null}
         title="Apply this setup?"
-        confirmLabel="Apply"
+        confirmLabel={start ? 'Apply and start the server' : 'Apply'}
         onConfirm={handleApply}
         onCancel={() => setPending(null)}
       >

@@ -13,6 +13,7 @@ import SteamLoginGate from '../components/SteamLoginGate.jsx'
 import { NEEDS_STEAM_TIP, useSteamLoggedOut } from '../components/NeedsSteam.jsx'
 import { tooltipAttrs } from '../components/Tooltip.jsx'
 import { useToast } from '../components/Toast.jsx'
+import { useConfirm } from '../components/useConfirm.jsx'
 import { useJobs } from '../jobs'
 import PanelNote from '../components/PanelNote.jsx'
 import FoldCaret from '../components/FoldCaret.jsx'
@@ -93,6 +94,7 @@ export default function UpdatePage() {
   const [dryRun, setDryRun] = useState(false)
   // Off by default: the page has always left a stopped server stopped.
   const [startAfter, setStartAfter] = useState(false)
+  const confirm = useConfirm()
   const [jobResult, setJobResult] = useState(null)
   const [busy, setBusy] = useState(false)
   const [conflicts, setConflicts] = useState([])
@@ -152,6 +154,18 @@ export default function UpdatePage() {
   }
 
   async function handleRun() {
+    // Starting the server is never a side effect the admin did not see coming.
+    if (startAfter && !dryRun) {
+      const ok = await confirm({
+        title: 'Start the server after the update?',
+        message:
+          'When the update is done, Zedstead starts the server and watches it boot, so you see at once whether ' +
+          'a DayZ or mod update stopped it. Players can join as soon as it is up. Turn off “Start the server ' +
+          'afterwards” to leave it stopped.',
+        confirmLabel: 'Update and start',
+      })
+      if (!ok) return
+    }
     setBusy(true)
     setJobResult(null)
     try {

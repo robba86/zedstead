@@ -282,7 +282,9 @@ export default function BootCheckCard() {
       >
         <p className="modal-message">
           Disables {[...picked, ...(offer?.dependents || [])].join(', ')}
-          {backupFirst ? ' after taking a backup' : ''}, then restarts the server and checks it once.
+          {backupFirst ? ' after taking a backup' : ''}, then restarts the server and checks it once. The
+          restart is the test: it shows whether the server comes up without them. Players are disconnected while it
+          restarts.
         </p>
       </ConfirmModal>
     </div>

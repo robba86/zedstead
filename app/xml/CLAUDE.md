@@ -27,6 +27,7 @@
 - Content beats filename: `xml_classify.classify_mod_file` parses and decides. `<events>` with `<pos>` is cfgeventspawns, with `<nominal>` economy events. `<variables>` is globals only with `<var>`, `<economy>` only with an init/load/respawn/save flag, and `<globals>` stays unmapped (`test_ce_root_tags_round_trip`).
 - The filename catch-all to `types` is for rootless fragments only. A file with a root the CE does not know is skipped and summarised (`xml_economy.ce_bucket`, `tests/test_xml_economy.py::test_non_ce_files_are_not_linked`).
 - `messages` is never auto-linked from a mod dir (`AUTO_LINK_KINDS`): mods ship sample messages, and linking one broadcasts it to real players. Take over is the opt-in, with no opt-in list.
+- On a map without usage flags (Namalsk) every types copy in `custom/`, a mod's or a manual file's, is fitted by `types_adapt.fit_types_copy`: usage becomes the map's tag, undefined flags drop. The source stays as written, and a map with usage flags gets the copy as shipped (`tests/test_types_adapt.py`).
 - `types_xml.scan_types_files` keys on the `<types>` root, since a spawnabletypes file in `custom/` also holds `<type>`.
 - `xml_classify.file_matches_terrain` drops another map's variant. `TERRAIN_FILENAME_TOKENS` derives from `app.maps.registry`, and only a spelling the catalog lacks goes in `registry.EXTRA_TERRAIN_TOKENS`.
 - One unreadable mod file never stops a merge: it is skipped with a log line (`validate_xml_file`, `ce_bucket`, `xml_utils.MAX_XML_DEPTH`). A merge that adds nothing logs a warning. Keep both.
@@ -49,7 +50,7 @@
 ## Manual XML files (`xml_manual.py`)
 
 - They are the one way to change content inside a mod block or in `custom/`, or to win over a mod's definition. Never add a second mechanism.
-- The store is `config.paths.custom_xml_dir`: `files.json`, `<id>.xml`, `excluded-custom.json`, `excluded-sources.json`. Every function that touches it takes a required keyword `manual_dir` with no default, so instances never share one. Tests pass `conftest.manual_dir()`, and a fake merge entry point accepts the keyword.
+- The store is `config.paths.custom_xml_dir`: `files.json`, `<id>.xml`, `excluded-custom.json`, `excluded-sources.json`, `library-applied.json` (the Workshop IDs `mod_autoconfig.ensure_library_files` offered once, so a deleted library file stays deleted). Every function that touches it takes a required keyword `manual_dir` with no default, so instances never share one. Tests pass `conftest.manual_dir()`, and a fake merge entry point accepts the keyword.
 - A file is applied as pseudo-mod `@user:<id>`: CE kinds to `custom/user-<id>.xml`, direct kinds inside markers. Never rename `@user:`, `user-<id>.xml` or the `link`/`merge` mode names, they are written into mission files.
 - They apply inside `merge_economy_core` and `merge_all_direct_configs`, last, so they win. `apply_manual_file` applies one, and `apply_direct_files` also strips files that are now off.
 - A file follows its mod: while the mod is off, it stays out of the mission (`mod_is_off`, `follow_mod_state` on a toggle). A mod not installed is not off.

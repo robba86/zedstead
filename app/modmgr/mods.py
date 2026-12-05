@@ -171,6 +171,12 @@ def reconfigure_mod_xml(config: DayzConfig, mod_name: str, log=None) -> dict:
             xml_manual.apply_manual_file(
                 config.server_dir_path, mission, UPSTREAM_TYPES_FILE_ID, manual_dir=manual_dir,
             )
+    from app.ops.mod_autoconfig import ensure_library_files
+
+    # Zedstead's types for a mod that ships none: created on its install, and
+    # applied here for the same reason as TraderPlus' above.
+    for file_id in ensure_library_files(config, log=log):
+        xml_manual.apply_manual_file(config.server_dir_path, mission, file_id, manual_dir=manual_dir)
     linked = merge_mod_economy_entries(
         config.server_dir_path, mission, mod_name, manual_dir=manual_dir, log=log,
     )

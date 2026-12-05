@@ -40,6 +40,7 @@ from app.xml.xml_classify import (
 )
 from app.xml.xml_configs import CE_FILE_CONFIGS
 from app.xml.xml_merge import ensure_backup, iter_mod_xml_files
+from app.xml.types_adapt import fit_types_copy, fitted_note, map_flags
 from app.xml.xml_text import check_xml_text, format_xml_text, mend_comment_dashes, strip_declaration
 from app.xml.xml_utils import validate_xml_file, write_keeping_line_endings
 
@@ -231,6 +232,7 @@ def find_and_copy_mods_xml(
     # the only form available for a file that was never registered (so has no
     # tile), and the one the Mod XML table's Disable writes.
     excluded_sources = load_source_exclusions(manual_dir=manual_dir)
+    flags = map_flags(custom_folder.parent)
 
     for mod_name, xml_file in iter_mod_xml_files(
         server_dir,
@@ -268,11 +270,12 @@ def find_and_copy_mods_xml(
 
         if validate_xml_file(dest_path):
             results.append((dest_name, ce_type, mod_name))
+            fitted = fit_types_copy(dest_path, flags) if ce_type == "types" else []
             if log:
                 note = (
                     f" Rewrote {mended} comment(s) with '--' inside, which XML does not allow."
                     if mended else ""
-                )
+                ) + fitted_note(fitted)
                 log(f"Linked {label} as {ce_type} ({dest_name}).{note}")
         else:
             # Was a silent unlink. A file that survived classification but not

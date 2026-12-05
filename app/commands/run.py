@@ -205,6 +205,9 @@ def _xml_pipeline(config: DayzConfig, ni: bool) -> bool:
     _disabled = modlist.disabled(config)
     manual_dir = config.paths.custom_xml_dir
     if confirm("Link mod files in cfgeconomycore.xml?", default=True, non_interactive=ni):
+        from app.ops.mod_autoconfig import ensure_library_files
+
+        ensure_library_files(config, log=lambda line: console.print(f"  {line}", markup=False))
         merge_economy_core(
             config.server_dir_path, mission, manual_dir=manual_dir, disabled_mods=_disabled,
         )

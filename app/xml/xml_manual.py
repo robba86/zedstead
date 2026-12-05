@@ -1702,10 +1702,12 @@ def copy_manual_ce_files(
 
     `only_file` copies exactly one — the CE half of `apply_manual_file`.
     """
+    from app.xml.types_adapt import fit_types_copy, fitted_note, map_flags
     from app.xml.xml_economy import _wrap_with_root_if_needed
 
     results: list[tuple[str, str, str]] = []
     custom_folder.mkdir(parents=True, exist_ok=True)
+    flags = map_flags(custom_folder.parent)
 
     for link in _active_files(
         terrain, CE_KINDS, only_file=only_file, manual_dir=manual_dir, disabled_mods=disabled_mods,
@@ -1722,8 +1724,9 @@ def copy_manual_ce_files(
             continue
 
         results.append((dest.name, link["kind"], marker_name(file_id)))
+        fitted = fit_types_copy(dest, flags) if link["kind"] == "types" else []
         if log:
-            log(f"Linked manual XML {file_id} as {link['kind']} ({dest.name}).")
+            log(f"Linked manual XML {file_id} as {link['kind']} ({dest.name}).{fitted_note(fitted)}")
     return results
 
 

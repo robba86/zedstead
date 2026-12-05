@@ -37,6 +37,7 @@ import copy
 import html
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable
 from xml.etree import ElementTree as ET
 
@@ -464,3 +465,99 @@ def apply(config: DayzConfig, preview: AutoConfigPreview) -> dict:
         config.server_dir_path, mission, preview.file_id, manual_dir=manual_dir,
     )
     return {"file_id": link["id"], "applied": applied, "count": preview.count, "source": preview.source}
+
+
+# ── Zedstead's library ──────────────────────────────────────────────────
+# Some mods ship items but no types.xml, and their Workshop page has no <type>
+# blocks either, so Auto configure can only guess. For a mod we have checked,
+# `app/data/mod_types/<workshop id>.xml` holds Zedstead's own entries in
+# Bohemia's Chernarus style (never the author's file: their terms may forbid a
+# copy). The merge fits them to a map without usage flags
+# (`app/xml/types_adapt.py`), so one file serves every map.
+
+LIBRARY_DIR = Path(__file__).resolve().parent.parent / "data" / "mod_types"
+_LIBRARY_RECORD = "library-applied.json"
+
+
+def library_file(workshop_id: str) -> Path | None:
+    """The library file for *workshop_id*, or None."""
+    if not workshop_id.isdigit():
+        return None
+    path = LIBRARY_DIR / f"{workshop_id}.xml"
+    return path if path.is_file() else None
+
+
+def _applied_ids(manual_dir: Path) -> set[str] | None:
+    """The Workshop IDs whose library file was offered once, or None when the
+    record is there and unreadable: then nothing is created, since a file the
+    admin deleted would come back."""
+    from app.shared.json_utils import load_json
+
+    path = manual_dir / _LIBRARY_RECORD
+    if not path.exists():
+        return set()
+    try:
+        data = load_json(path)
+    except (OSError, ValueError):
+        return None
+    return {str(i) for i in data} if isinstance(data, list) else None
+
+
+def ensure_library_files(config: DayzConfig, *, log: Callable[[str], None] | None = None) -> list[str]:
+    """Give each installed mod that has a library file its manual types file,
+    once; the file ids created. Call it before the merge, which applies them.
+
+    Once per Workshop ID (`library-applied.json` in the manual store), so a
+    file the admin deletes stays deleted. A mod the admin already bound a
+    manual file to keeps theirs and gets none.
+    """
+    import json
+
+    from app.modmgr import modlist
+    from app.shared.json_utils import atomic_write_text
+    from app.xml import xml_manual
+
+    manual_dir = config.paths.custom_xml_dir
+    applied = _applied_ids(manual_dir)
+    if applied is None:
+        if log:
+            log(f"Skipped Zedstead's mod types: {_LIBRARY_RECORD} cannot be read.")
+        return []
+    names, ids = modlist.installed_and_ids(config)
+    links = xml_manual.load_files(manual_dir=manual_dir)
+    created: list[str] = []
+    recorded = False
+    for name in names:
+        workshop_id = ids.get(name, "")
+        path = library_file(workshop_id)
+        if path is None or workshop_id in applied:
+            continue
+        applied.add(workshop_id)
+        recorded = True
+        if any(
+            xml_manual.mod_matches(link.get("mod", ""), name) or str(link.get("mod", "")).strip() == workshop_id
+            for link in links
+        ):
+            if log:
+                log(f"{name} has your own manual XML, so Zedstead's types for it were not added.")
+            continue
+        file_id = file_id_for(name)
+        if xml_manual.get_file(file_id, manual_dir=manual_dir) is not None:
+            continue
+        try:
+            xml_manual.create_file(
+                file_id, "types", path.read_text(encoding="utf-8"), manual_dir=manual_dir, mod=name,
+                note="Zedstead's types for a mod that ships none",
+            )
+        except xml_manual.ManualFileError as e:
+            applied.discard(workshop_id)  # offered again once the store is readable
+            if log:
+                log(f"Could not add Zedstead's types for {name}: {e}")
+            continue
+        created.append(file_id)
+        if log:
+            log(f"Added Zedstead's types for {name} as the manual file {file_id}.")
+    if recorded:
+        manual_dir.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(manual_dir / _LIBRARY_RECORD, json.dumps(sorted(applied), indent=2))
+    return created

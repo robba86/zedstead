@@ -223,6 +223,7 @@ def _merge_xml_sync(ctx: PipelineContext) -> str:
     the (possibly slow, file-IO-heavy) merge never blocks the event loop."""
     from app.commands.run import _merge_all_xml_configs
     from app.modmgr.mods import require_mission
+    from app.ops.mod_autoconfig import ensure_library_files
     from app.traderplus.trader_common import ensure_upstream_defaults
     from app.xml.xml_economy import merge_economy_core
     from app.xml.xml_merge import apply_failed_message
@@ -235,6 +236,7 @@ def _merge_xml_sync(ctx: PipelineContext) -> str:
     disabled = modlist.disabled(ctx.config)
     # What the undo puts back, never the first merge's `.backup` (xml_undo).
     keep_before_merge(ctx.config, mission)
+    ensure_library_files(ctx.config, log=ctx.emit)
     merge_economy_core(
         ctx.config.server_dir_path, mission,
         manual_dir=ctx.config.paths.custom_xml_dir, disabled_mods=disabled, log=ctx.emit,

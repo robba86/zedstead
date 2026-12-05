@@ -600,7 +600,10 @@ async def apply_links(state: WebState = Depends(get_state)) -> dict:
             # The CE half only reaches the mission through cfgeconomycore, which
             # merge_economy_core rewrites wholesale — there is no scoped way to
             # register one custom/ file, so both halves run.
+            from app.ops.mod_autoconfig import ensure_library_files
+
             manual_dir = config.paths.custom_xml_dir
+            ensure_library_files(config, log=job.log_line_threadsafe)
             merge_economy_core(
                 config.server_dir_path,
                 mission,

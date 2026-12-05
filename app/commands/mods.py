@@ -175,6 +175,9 @@ def _copy_mods_to_server(config: DayzConfig) -> None:
         else:
             _disabled = modlist.disabled(config)
             manual_dir = config.paths.custom_xml_dir
+            from app.ops.mod_autoconfig import ensure_library_files
+
+            ensure_library_files(config, log=lambda line: console.print(f"  {escape(line)}"))
             merge_economy_core(
                 config.server_dir_path, mission, manual_dir=manual_dir, disabled_mods=_disabled,
             )

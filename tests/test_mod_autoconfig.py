@@ -441,15 +441,18 @@ def test_the_merge_log_names_the_mod_and_the_fix(sample_config, mission):
     assert "zsm mods xml-autoconfig '@Invented Guns'" in lines[0]
 
 
-def test_the_doctor_row_warns_until_the_items_have_entries(sample_config, mission):
+def test_the_doctor_row_informs_until_the_items_have_entries(sample_config, mission):
     from app.commands import doctor
 
+    # Info, never a warning: a trader-only item has no entry on purpose, and a
+    # failed check would raise a panel notice for it.
     label, ok, detail = doctor._check_mod_loot(sample_config)
-    assert (label, ok) == ("Mod loot", False) and f"{MOD} (3)" in detail
+    assert (label, ok) == ("Mod loot", True)
+    assert detail.startswith("Info:") and f"{MOD} (3)" in detail
 
     preview = mod_autoconfig.build(sample_config, MOD, fetch_description=_no_workshop)
     mod_autoconfig.apply(sample_config, preview)
-    assert doctor._check_mod_loot(sample_config)[1] is True
+    assert not doctor._check_mod_loot(sample_config)[2].startswith("Info:")
 
 
 def test_xml_status_counts_items_that_never_spawn(app_and_config, sample_config, mission):  # noqa: F811

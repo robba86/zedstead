@@ -1025,7 +1025,8 @@ MOD_LOOT_LABEL = "Mod loot"
 
 def _check_mod_loot(config: DayzConfig) -> CheckResult | None:
     """Enabled mods whose loot items no loaded types file names, so they never
-    spawn (`mod_autoconfig.missing_types`). None with no mods."""
+    spawn (`mod_autoconfig.missing_types`). Always passes: it informs. None
+    with no mods."""
     from app.modmgr import modlist
     from app.ops.mod_autoconfig import missing_types
 
@@ -1040,8 +1041,10 @@ def _check_mod_loot(config: DayzConfig) -> CheckResult | None:
     shown = "; ".join(f"{mod} ({len(names)})" for mod, names in list(missing.items())[:3])
     if len(missing) > 3:
         shown += f" (+{len(missing) - 3} more)"
-    return MOD_LOOT_LABEL, False, (
-        f"Items with no types entry never spawn: {shown}. "
+    # Info, not a warning: a trader-only or admin-only item has no types entry
+    # on purpose, and a warning would raise a panel notice for it.
+    return MOD_LOOT_LABEL, True, (
+        f"Info: items with no types entry never spawn as loot: {shown}. If they should, "
         "zsm mods xml-autoconfig <mod> writes them; an entry with nominal 0 marks one as not loot."
     )
 

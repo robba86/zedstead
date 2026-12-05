@@ -597,6 +597,14 @@ def _xml_status_sync(config) -> dict[str, dict]:
         for m in bare:
             if not classes.get(m):
                 entry_for(m)["no_items"] = True
+
+    # `missing` counts a mod's loot items no loaded types file names, so they
+    # never spawn (`mod_autoconfig.missing_types`, the Doctor's Mod loot row).
+    # The row menu offers Auto configure for them even when the mod ships XML.
+    from app.ops.mod_autoconfig import missing_types
+
+    for m, names in missing_types(config).items():
+        entry_for(m)["missing"] = len(names)
     return out
 
 

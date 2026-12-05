@@ -1604,8 +1604,12 @@ export default function ModsPage() {
       ]
     }
     if (edit.length) return edit
+    // Items no loaded types file names never spawn (`missing`, the Doctor's Mod
+    // loot row): offered even when the mod ships XML, since Auto configure
+    // writes only the items that have no entry.
+    const missing = s?.missing || 0
     // A mod with no XML at all has no status row, so a missing row counts as none.
-    if (s?.files > 0 || s?.manual > 0) return []
+    if (!missing && (s?.files > 0 || s?.manual > 0)) return []
     // A framework mod (@CF) defines no item class, so there is nothing to write.
     const noItems = s?.no_items
     return [
@@ -1616,6 +1620,8 @@ export default function ModsPage() {
         disabled: !m.enabled || noItems,
         tip: noItems
           ? `${m.name} defines no item classes in its PBOs, so there is nothing to configure.`
+          : m.enabled && missing
+          ? `${missing} item${missing === 1 ? '' : 's'} of this mod ha${missing === 1 ? 's' : 've'} no types entry, so ${missing === 1 ? 'it never spawns' : 'they never spawn'}. Writes entries for just ${missing === 1 ? 'that one' : 'those'}: copied from the vanilla item each extends, or safe defaults. You see them before anything is written.`
           : m.enabled
           ? 'Writes types.xml entries for this mod: the author’s entries from the Workshop page, or values copied from the vanilla item each class extends. You see them before anything is written, then change the values in the Types form.'
           : 'Enable the mod first to auto configure it',
@@ -2105,27 +2111,28 @@ export default function ModsPage() {
                     const summary = xmlSummary(s)
                     // A mod with no XML says so when its ⋯ menu offers Auto
                     // configuration, and that item's icon button follows.
+                    const items = autoConfigItems(m, s)
+                    const auto = items.find((i) => i.key === 'auto-config')
+                    const autoButton = auto && (
+                      // Wrapped, so a disabled button still says why.
+                      <Tooltip keep text={auto.tip} className="bare">
+                        <button
+                          type="button"
+                          className={rowActionClass()}
+                          aria-label={auto.label}
+                          disabled={auto.disabled}
+                          onClick={auto.onClick}
+                        >
+                          <auto.icon aria-hidden="true" />
+                        </button>
+                      </Tooltip>
+                    )
                     if (!summary) {
-                      const items = autoConfigItems(m, s)
                       if (!items.length) return null
-                      const auto = items.find((i) => i.key === 'auto-config')
                       return (
                         <>
                           <span className="field-hint">No XML</span>
-                          {auto && (
-                            // Wrapped, so a disabled button still says why.
-                            <Tooltip keep text={auto.tip} className="bare">
-                              <button
-                                type="button"
-                                className={rowActionClass()}
-                                aria-label={auto.label}
-                                disabled={auto.disabled}
-                                onClick={auto.onClick}
-                              >
-                                <auto.icon aria-hidden="true" />
-                              </button>
-                            </Tooltip>
-                          )}
+                          {autoButton}
                         </>
                       )
                     }
@@ -2143,14 +2150,19 @@ export default function ModsPage() {
                       s.manual - (s.auto_file ? 1 : 0) > 0 &&
                         `${s.manual - (s.auto_file ? 1 : 0)} manual XML file(s) of yours`,
                       s.skipped && `${s.skipped} skipped`,
+                      s.missing && `${s.missing} item(s) with no types entry, which never spawn: Auto configuration in the ⋯ menu`,
                     ].filter(Boolean)
                     return (
-                      <Tooltip keep text={parts.join(', ')} className="cell-nowrap">
-                        {/* To Custom config, with this mod's files marked. */}
-                        <Link className="mod-link" to={modXmlLink(m.name, { manualOnly: !s.files })}>
-                          {summary}
-                        </Link>
-                      </Tooltip>
+                      <>
+                        <Tooltip keep text={parts.join(', ')} className="cell-nowrap">
+                          {/* To Custom config, with this mod's files marked. */}
+                          <Link className="mod-link" to={modXmlLink(m.name, { manualOnly: !s.files })}>
+                            {summary}
+                          </Link>
+                        </Tooltip>
+                        {/* Items that never spawn: the same button as a bare mod's. */}
+                        {s.missing > 0 && autoButton}
+                      </>
                     )
                   },
                 },

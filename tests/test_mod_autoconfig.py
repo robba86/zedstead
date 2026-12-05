@@ -450,3 +450,12 @@ def test_the_doctor_row_warns_until_the_items_have_entries(sample_config, missio
     preview = mod_autoconfig.build(sample_config, MOD, fetch_description=_no_workshop)
     mod_autoconfig.apply(sample_config, preview)
     assert doctor._check_mod_loot(sample_config)[1] is True
+
+
+def test_xml_status_counts_items_that_never_spawn(app_and_config, sample_config, mission):  # noqa: F811
+    """The Mods page offers Auto configure for a mod whose items have no types
+    entry, even when the mod ships XML: `missing` says how many."""
+    with TestClient(app_and_config) as client:
+        _login(client)
+        rows = client.get("/api/mods/xml-status").json()["mods"]
+    assert rows[MOD]["missing"] == len(ITEM_NAMES)

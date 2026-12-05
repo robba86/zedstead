@@ -223,7 +223,7 @@ def _merge_xml_sync(ctx: PipelineContext) -> str:
     the (possibly slow, file-IO-heavy) merge never blocks the event loop."""
     from app.commands.run import _merge_all_xml_configs
     from app.modmgr.mods import require_mission
-    from app.ops.mod_autoconfig import ensure_library_files
+    from app.ops.mod_autoconfig import ensure_library_files, log_missing_types
     from app.traderplus.trader_common import ensure_upstream_defaults
     from app.xml.xml_economy import merge_economy_core
     from app.xml.xml_merge import apply_failed_message
@@ -245,6 +245,7 @@ def _merge_xml_sync(ctx: PipelineContext) -> str:
     if failed:
         raise RuntimeError(apply_failed_message(failed))
     record_after_merge(ctx.config, mission)
+    log_missing_types(ctx.config, ctx.emit)
     return mission
 
 

@@ -1020,6 +1020,32 @@ def _check_xml_files(config: DayzConfig) -> CheckResult:
         return "XML files", False, str(e)
 
 
+MOD_LOOT_LABEL = "Mod loot"
+
+
+def _check_mod_loot(config: DayzConfig) -> CheckResult | None:
+    """Enabled mods whose loot items no loaded types file names, so they never
+    spawn (`mod_autoconfig.missing_types`). None with no mods."""
+    from app.modmgr import modlist
+    from app.ops.mod_autoconfig import missing_types
+
+    if not modlist.installed(config):
+        return None
+    try:
+        missing = missing_types(config)
+    except Exception as e:  # noqa: BLE001 - one check must not sink the Doctor
+        return MOD_LOOT_LABEL, False, f"Check failed: {e}"
+    if not missing:
+        return MOD_LOOT_LABEL, True, "Every enabled mod's loot items have a types entry"
+    shown = "; ".join(f"{mod} ({len(names)})" for mod, names in list(missing.items())[:3])
+    if len(missing) > 3:
+        shown += f" (+{len(missing) - 3} more)"
+    return MOD_LOOT_LABEL, False, (
+        f"Items with no types entry never spawn: {shown}. "
+        "zsm mods xml-autoconfig <mod> writes them; an entry with nominal 0 marks one as not loot."
+    )
+
+
 def _get_local_ip() -> str:
     """The source address the kernel would use for the default route.
 
@@ -1186,6 +1212,9 @@ def _run_all_checks(
     if server_is_installed(config):
         results.append(_check_mission(config))
         results.append(_check_xml_files(config))
+        mod_loot = _check_mod_loot(config)
+        if mod_loot is not None:
+            results.append(mod_loot)
         fps = _check_fps_logging(config)
         if fps is not None:
             results.append(fps)

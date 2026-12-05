@@ -96,7 +96,7 @@ def _links_for(label: str, ok: bool, detail: str) -> tuple[list[dict], list[dict
             links.append({"label": "Mods", "to": MODS_INSTALLED})
     elif label == "Server branch" and not ok:
         links.append({"label": "Instances", "to": INSTANCES})
-    elif label == "Mod load order" and not ok:
+    elif label in ("Mod load order", "Mod loot") and not ok:
         links.append({"label": "Mods", "to": MODS_INSTALLED})
     elif label == "Mission folder":
         # The passing detail is the bare mission name (e.g. dayzOffline.enoch).

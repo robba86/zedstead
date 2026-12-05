@@ -28,6 +28,7 @@
 - The filename catch-all to `types` is for rootless fragments only. A file with a root the CE does not know is skipped and summarised (`xml_economy.ce_bucket`, `tests/test_xml_economy.py::test_non_ce_files_are_not_linked`).
 - `messages` is never auto-linked from a mod dir (`AUTO_LINK_KINDS`): mods ship sample messages, and linking one broadcasts it to real players. Take over is the opt-in, with no opt-in list.
 - On a map without usage flags (Namalsk) every types copy in `custom/`, a mod's or a manual file's, is fitted by `types_adapt.fit_types_copy`: usage becomes the map's tag, undefined flags drop. The source stays as written, and a map with usage flags gets the copy as shipped (`tests/test_types_adapt.py`).
+- Whether a mod item has types (`mod_autoconfig.missing_types`, the Doctor's Mod loot row) counts the files the game loads, db/types.xml plus registrations, never a glob of `custom/`.
 - `types_xml.scan_types_files` keys on the `<types>` root, since a spawnabletypes file in `custom/` also holds `<type>`.
 - `xml_classify.file_matches_terrain` drops another map's variant. `TERRAIN_FILENAME_TOKENS` derives from `app.maps.registry`, and only a spelling the catalog lacks goes in `registry.EXTRA_TERRAIN_TOKENS`.
 - One unreadable mod file never stops a merge: it is skipped with a log line (`validate_xml_file`, `ce_bucket`, `xml_utils.MAX_XML_DEPTH`). A merge that adds nothing logs a warning. Keep both.

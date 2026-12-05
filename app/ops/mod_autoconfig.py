@@ -36,6 +36,7 @@ from __future__ import annotations
 import copy
 import html
 import re
+import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -81,6 +82,10 @@ _LOOT_BASES = frozenset(
     )
 )
 
+# Class names that are never loot by DayZ's own naming: an abstract base
+# (``Chemlight_ColorBase``, ``Pistol_Base``), a building or map object, a
+# debug helper (Community Online Tools' cubes).
+_NOT_LOOT_NAME_RE = re.compile(r"(?:base$|^(?:land|static|vfx|bldr)_|debug)", re.IGNORECASE)
 _BBCODE_RE = re.compile(r"\[/?[a-zA-Z*][a-zA-Z0-9]*(?:=[^\]]*)?\]")
 _TYPE_BLOCK_RE = re.compile(r"<type\b[^>]*>.*?</type>", re.DOTALL | re.IGNORECASE)
 
@@ -195,16 +200,25 @@ def workshop_type_blocks(description: str) -> list[ET.Element]:
 
 
 def _mission_types(config: DayzConfig) -> dict:
-    """``{lowercase name: TypeEntry}`` over every types file of the mission,
-    ``custom/`` included, so a mod that extends another mod's item finds it."""
-    from app.xml.types_xml import parse_types_file, scan_types_files
+    """``{lowercase name: TypeEntry}`` over every types file the game loads:
+    db/types.xml and each one cfgeconomycore.xml registers (``custom/`` and a
+    map's own, such as Namalsk's db/types_dzn.xml), so a mod that extends
+    another mod's item finds it. A file in ``custom/`` that is not registered is
+    not loaded, so it covers nothing."""
+    from app.ops.mission_baseline import registered_sources
+    from app.xml.types_xml import parse_types_file
     from app.xml.xml_utils import get_mission_dir
 
     mission_dir = get_mission_dir(config)
     if mission_dir is None:
         raise AutoConfigError("Could not determine the current mission from serverDZ.cfg.")
+    paths = [mission_dir / "db" / "types.xml"]
+    try:
+        paths += [path for _, path in registered_sources(mission_dir).of("types")]
+    except (ET.ParseError, OSError):
+        pass  # no readable cfgeconomycore.xml: the game loads db/types.xml only
     entries: dict = {}
-    for path in scan_types_files(mission_dir):
+    for path in dict.fromkeys(paths):
         try:
             parsed = parse_types_file(path)
         except (ET.ParseError, OSError):
@@ -212,6 +226,17 @@ def _mission_types(config: DayzConfig) -> dict:
         for entry in parsed.entries:
             entries.setdefault(entry.name.lower(), entry)
     return entries
+
+
+def _mod_classes(config: DayzConfig, mod_name: str) -> dict:
+    """``{lowercase name: ClassInfo}`` for every item-section class *mod_name*'s
+    PBOs define, the first definition winning."""
+    from app.modmgr.mod_conflict import extract_mod_class_info
+
+    classes: dict = {}
+    for info in extract_mod_class_info(config.server_dir_path, mod_name):
+        classes.setdefault(info.name.lower(), info)
+    return classes
 
 
 def _default_element(name: str) -> ET.Element:
@@ -244,12 +269,9 @@ def build(
     `AutoConfigError` when the mod defines no classes or there is no mission.
     """
     from app.modmgr import modlist, workshop_api
-    from app.modmgr.mod_conflict import extract_mod_class_info
 
     fetch = fetch_description or workshop_api.get_public_description
-    classes: dict = {}
-    for info in extract_mod_class_info(config.server_dir_path, mod_name):
-        classes.setdefault(info.name.lower(), info)
+    classes = _mod_classes(config, mod_name)
     if not classes:
         raise AutoConfigError(
             f"{mod_name} defines no item classes in its PBOs, so there is nothing to configure."
@@ -296,6 +318,9 @@ def build(
             continue
         if key in known:
             preview.skipped.append({"name": info.name, "reason": "already in the mission's types"})
+            continue
+        if _NOT_LOOT_NAME_RE.search(info.name):
+            preview.skipped.append({"name": info.name, "reason": "a base class, map object or debug helper by its name"})
             continue
         scope, ancestor = _resolve(info, classes, known)
         if scope is not None and scope != 2:
@@ -561,3 +586,79 @@ def ensure_library_files(config: DayzConfig, *, log: Callable[[str], None] | Non
         manual_dir.mkdir(parents=True, exist_ok=True)
         atomic_write_text(manual_dir / _LIBRARY_RECORD, json.dumps(sorted(applied), indent=2))
     return created
+
+
+# ── Items that can never spawn ──────────────────────────────────────────
+# The Central Economy spawns only what a loaded types file names. A mod whose
+# items have no entry (it ships no types.xml, or the admin turned its file
+# off) loads, and its items never appear as loot, and nothing says so. The
+# Doctor and the XML merge name such mods, and Auto configure (above) writes
+# the entries.
+
+def _missing_loot(info, classes: dict, known: dict) -> bool:
+    """Whether *info* is a spawnable loot item with no types entry: scope 2,
+    and either it extends an item the mission's types know, or it is a weapon
+    or magazine, or its chain leaves the mod at a loot base (`_LOOT_BASES`).
+    A car, a building or a class of unknown kind is not counted."""
+    if info.name.lower() in known or _NOT_LOOT_NAME_RE.search(info.name):
+        return False
+    scope, ancestor = _resolve(info, classes, known)
+    if scope is not None and scope != 2:
+        return False
+    if ancestor is not None:
+        # An item that copies a known one spawns like it; a copy of an entry
+        # with nominal 0 (a vehicle, an event item) would not spawn either.
+        return ancestor.nominal > 0
+    if scope is None:
+        return False
+    return _kind(info) != "item" or _outside_parent(info, classes).lower() in _LOOT_BASES
+
+
+def missing_types(config: DayzConfig, mods: list[str] | None = None) -> dict[str, list[str]]:
+    """``{mod: [class, ...]}``: each enabled mod's loot items that no types
+    file the game loads names, so they never spawn. *mods* defaults to every
+    enabled mod. An entry with nominal 0 counts as covered: that is the
+    admin's choice. Empty when there is no mission."""
+    from app.modmgr import modlist
+
+    try:
+        known = _mission_types(config)
+    except AutoConfigError:
+        return {}
+    out: dict[str, list[str]] = {}
+    for mod in mods if mods is not None else modlist.installed(config):
+        try:
+            classes = _mod_classes(config, mod)
+        except OSError:
+            continue
+        names = sorted(info.name for info in classes.values() if _missing_loot(info, classes, known))
+        if names:
+            out[mod] = names
+    return out
+
+
+def missing_types_lines(missing: dict[str, list[str]], *, limit: int = 3) -> list[str]:
+    """One plain sentence per mod in *missing* (`missing_types`), naming a few
+    of its items and the fix."""
+    lines = []
+    for mod, names in missing.items():
+        shown = ", ".join(names[:limit]) + (f" and {len(names) - limit} more" if len(names) > limit else "")
+        lines.append(
+            f"{mod}: {len(names)} item{'s' if len(names) != 1 else ''} with no types entry never spawn "
+            f"({shown}). Auto configure writes them: zsm mods xml-autoconfig {shlex.quote(mod)}"
+        )
+    return lines
+
+
+def log_missing_types(config: DayzConfig, log: Callable[[str], None] | None) -> None:
+    """After a merge: log each mod whose items can never spawn. Never raises,
+    since a report must not fail the merge it follows."""
+    if log is None:
+        return
+    try:
+        lines = missing_types_lines(missing_types(config))
+    except Exception as e:  # noqa: BLE001 - a report must not sink the merge
+        log(f"Could not check mods for items without types: {e}")
+        return
+    for line in lines:
+        log(line)

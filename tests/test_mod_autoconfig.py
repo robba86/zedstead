@@ -381,3 +381,72 @@ def test_xml_status_flags_a_mod_with_no_item_classes(app_and_config, sample_conf
         rows = client.get("/api/mods/xml-status").json()["mods"]
     assert rows["@CF"]["no_items"] is True
     assert "no_items" not in rows.get(MOD, {})
+
+
+# ── Items that can never spawn (`missing_types`) ─────────────────────────
+
+ITEM_NAMES = ["InventedBox", "InventedRifle", "InventedRifle_Black"]
+
+
+def test_missing_types_names_the_loot_items_no_types_file_covers(sample_config, mission):
+    # InventedAbstract (scope 0), InventedRifle_Base (a base by scope and name),
+    # InventedLooseThing (no scope, unknown parent) and AlreadyThere are left out.
+    assert mod_autoconfig.missing_types(sample_config) == {MOD: ITEM_NAMES}
+
+
+def test_a_registered_custom_file_covers_items_and_an_unregistered_one_does_not(sample_config, mission):
+    custom = mission / "custom"
+    custom.mkdir()
+    entries = "".join(f'<type name="{n}"><nominal>0</nominal></type>' for n in ITEM_NAMES)
+    (custom / "loose.xml").write_text(f"<types>{entries}</types>")
+    assert mod_autoconfig.missing_types(sample_config) == {MOD: ITEM_NAMES}
+
+    (custom / "mine.xml").write_text(f"<types>{entries}</types>")
+    (mission / "cfgeconomycore.xml").write_text(
+        '<?xml version="1.0"?><economycore><classes/><defaults/>'
+        '<ce folder="custom"><file name="mine.xml" type="types"/></ce></economycore>'
+    )
+    # nominal 0 is the admin's word that an item is not loot: covered
+    assert mod_autoconfig.missing_types(sample_config) == {}
+
+
+def test_bases_map_objects_and_debug_helpers_are_never_counted_or_written(sample_config, mission):
+    config = {
+        "CfgVehicles": {
+            "Inventory_Base": {},
+            "InventedThing_ColorBase": {"__parent__": "Inventory_Base", "scope": 2},
+            "Land_Invented_Shed": {"__parent__": "Inventory_Base", "scope": 2},
+            "Invented_Debug_Cube": {"__parent__": "Inventory_Base", "scope": 2},
+            "InventedCup": {"__parent__": "Inventory_Base", "scope": 2},
+        },
+    }
+    _install_mod(sample_config.server_dir_path, config)
+
+    assert mod_autoconfig.missing_types(sample_config) == {MOD: ["InventedCup"]}
+    preview = mod_autoconfig.build(sample_config, MOD, fetch_description=_no_workshop)
+    assert preview.from_defaults == ["InventedCup"]
+
+
+def test_an_item_copying_an_entry_with_nominal_zero_is_not_counted(sample_config, mission):
+    (mission / "db" / "types.xml").write_text(STOCK_TYPES.replace("<nominal>7</nominal>", "<nominal>0</nominal>"))
+    assert mod_autoconfig.missing_types(sample_config) == {MOD: ["InventedBox"]}
+
+
+def test_the_merge_log_names_the_mod_and_the_fix(sample_config, mission):
+    lines: list[str] = []
+    mod_autoconfig.log_missing_types(sample_config, lines.append)
+
+    assert len(lines) == 1
+    assert lines[0].startswith(f"{MOD}: 3 items with no types entry never spawn")
+    assert "zsm mods xml-autoconfig '@Invented Guns'" in lines[0]
+
+
+def test_the_doctor_row_warns_until_the_items_have_entries(sample_config, mission):
+    from app.commands import doctor
+
+    label, ok, detail = doctor._check_mod_loot(sample_config)
+    assert (label, ok) == ("Mod loot", False) and f"{MOD} (3)" in detail
+
+    preview = mod_autoconfig.build(sample_config, MOD, fetch_description=_no_workshop)
+    mod_autoconfig.apply(sample_config, preview)
+    assert doctor._check_mod_loot(sample_config)[1] is True

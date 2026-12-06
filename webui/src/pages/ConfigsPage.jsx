@@ -9,7 +9,7 @@ import BespokeEditorDrawer, { isBespokeDrawer } from '../components/BespokeEdito
 import ZoneOfferCard from '../components/ZoneOfferCard.jsx'
 import { EDITORS, PAGE_HELP } from '../pageHelp.js'
 import { MAP_EDITOR_LINKS, editorLink, modLink } from '../crossLinks.js'
-import { fuzzyFilter } from '../fuzzy.js'
+import { fuzzyKeysThenText } from '../fuzzy.js'
 import { useUrlTabs } from '../urlTabs.js'
 import { useSearchPrefill } from '../useSearchPrefill.js'
 import {
@@ -116,7 +116,7 @@ function openOnCardClick(navigate, to) {
   }
 }
 
-function ConfigCard({ item, open }) {
+function ConfigCard({ item, open, q = null }) {
   const isAdmin = useCan('admin')
   const navigate = useNavigate()
   const help = helpFor(item)
@@ -131,7 +131,7 @@ function ConfigCard({ item, open }) {
   const raw = item.raw && isAdmin
   const rawOnly = item.kind === 'text' && raw && !interactive
   const mapLink = MAP_EDITOR_LINKS[item.id]
-  const to = rawOnly ? editorLink(item.id, { tab: 'raw' }) : editorLink(item.id)
+  const to = rawOnly ? editorLink(item.id, { tab: 'raw' }) : editorLink(item.id, { q })
   // The open card is brought into view only when it is out of it (a deep
   // link, or the drawer opened from elsewhere); a click on a visible card
   // leaves the grid where it is.
@@ -450,8 +450,19 @@ export default function ConfigsPage() {
 
   // Filter within the active tab, so the counter answers for what's on screen.
   // Display-only, as everywhere else — it never touches the loaded list.
+  // Fuzzy on the card's names, then a plain match on the setting names its
+  // form offers (`keywords`), so IdleModeStartup finds Globals.
   const matchKeys = (c) => [c.title, c.id, ...(c.files || []).map((f) => f.name)]
-  const visible = useMemo(() => fuzzyFilter(inTab, filter, matchKeys), [inTab, filter])
+  const visible = useMemo(
+    () => fuzzyKeysThenText(inTab, filter, matchKeys, (c) => (c.keywords || []).join(' ')),
+    [inTab, filter]
+  )
+  // A card found by a setting name opens its editor on that search.
+  const settingQuery = (c) => {
+    const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean)
+    const hit = (k) => words.every((w) => k.toLowerCase().includes(w))
+    return words.length && (c.keywords || []).some(hit) ? filter.trim() : null
+  }
 
   // Off the unfiltered tab list, so typing in the filter box can't make the
   // banner appear or vanish. `inTab.length` guards the pre-load state, where
@@ -515,6 +526,7 @@ export default function ConfigsPage() {
                 key={item.id}
                 item={item}
                 open={item.id === id}
+                q={settingQuery(item)}
               />
             ))}
           </div>

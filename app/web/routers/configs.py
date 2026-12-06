@@ -19,6 +19,7 @@ from app.web import editors, redact
 from app.web.deps import get_state, require_session
 from app.web.multipliers import check_multipliers
 from app.web.downloads import file_attachment
+from app.web.editors._keywords import editor_keywords
 from app.web.editors._raw import RawTarget
 from app.web.schemas import TpPriceMultiplierRequest, TpPriceUpdateRequest, TpZoneOfferRequest
 from app.web.state import ConfigLocked, WebState
@@ -258,6 +259,7 @@ async def list_configs(state: WebState = Depends(get_state)) -> list[dict]:
                     "raw": bool(targets),
                     "targets": [t.name for t in targets],
                     "files": _files_payload(targets, config),
+                    "keywords": editor_keywords(s, config, targets),
                 }
             )
         out.extend(_bespoke_payload(entry, config) for entry in _BESPOKE_EDITORS)

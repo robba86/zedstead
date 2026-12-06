@@ -117,6 +117,36 @@ def test_list_configs_shape(client):
     assert serverdz["exists"] is True
 
 
+def test_list_configs_names_each_editors_settings(client, sample_config):
+    """`keywords`, read from each editor's file, let the Configs page's filter
+    find a card by a setting name. Form values are never listed."""
+    (_mission_db(sample_config) / "globals.xml").write_text(GLOBALS_XML)
+
+    body = {item["id"]: item for item in client.get("/api/configs").json()}
+
+    assert {"CleanupAvoidance", "AnimalMaxCount"} <= set(body["globals"]["keywords"])
+    assert "maxPlayers" in body["serverdz"]["keywords"]
+
+
+def test_editor_keywords_lists_identifier_cells_not_values():
+    from app.web.editors import EditorSpec
+    from app.web.editors._keywords import editor_keywords
+
+    payload = {
+        "kind": "table",
+        "columns": [{"key": "name", "label": "Name"}, {"key": "nominal", "label": "Nominal"},
+                    {"key": "password", "label": "Password"}],
+        "rows": [{"values": {"name": "StaticContaminatedArea", "nominal": "12", "password": "hunter22"}},
+                 {"values": {"name": "https://example.com/x", "nominal": "3", "password": "x"}}],
+    }
+    spec = EditorSpec(id="t", title="T", group="Mission", kind="table", exists=lambda c: True,
+                      load=lambda c: payload, save=lambda c, v: None)
+    names = editor_keywords(spec, None, [])
+    assert "StaticContaminatedArea" in names and "Nominal" in names
+    assert "hunter22" not in names and "12" not in names
+    assert not any(n.startswith("https") for n in names)
+
+
 def test_list_configs_names_each_editors_files(client, sample_config):
     """`files` is what the Configs page's cards name and its drawer opens."""
     (_mission_db(sample_config) / "globals.xml").write_text(GLOBALS_XML)

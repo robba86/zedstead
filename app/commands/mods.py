@@ -243,10 +243,11 @@ def add(ctx, name):
 @click.argument("file", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.option("--install", is_flag=True, help="Then download the mods and copy them to the server (zsm mods download + copy).")
 def import_list(file, install):
-    """Add every mod in a DayZ Launcher list to the mod list.
+    """Add every mod in a mod list file to the mod list.
 
-    FILE is the Launcher's export (Mods → Share → Export to file). Each mod
-    keeps the Launcher's name unless Zedstead already knows one for its ID.
+    FILE is the DayZ Launcher's export (Mods → Share → Export to file), or a
+    text/CSV file with one "name, workshop id" a line. Each mod keeps the
+    list's name unless Zedstead already knows one for its ID.
     """
     from app.modmgr import launcher_list
     from app.modmgr.mod_ops import name_for_workshop_id

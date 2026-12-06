@@ -1,10 +1,15 @@
-"""The DayZ Launcher's mod list export (Mods → Share → Export to file).
+"""A mod list file: the DayZ Launcher's export, or plain text.
 
-The file is an HTML page with one ``<tr data-type="ModContainer">`` per mod:
-a ``<td data-type="DisplayName">`` holds the mod's name and an
-``<a data-type="Link">`` its Workshop address (``…filedetails/?id=<id>``).
-A local mod (not from the Workshop) has no link, so it cannot be installed
-from here and is reported as skipped.
+The Launcher export (Mods → Share → Export to file) is an HTML page with one
+``<tr data-type="ModContainer">`` per mod: a ``<td data-type="DisplayName">``
+holds the mod's name and an ``<a data-type="Link">`` its Workshop address
+(``…filedetails/?id=<id>``). A local mod (not from the Workshop) has no link,
+so it cannot be installed from here and is reported as skipped.
+
+The text form (.txt or .csv) has one mod a line: ``name, id``. The ID is the
+last field (after a comma, semicolon or tab), so a name may hold commas; it can
+also be a Workshop address, or stand alone. Blank lines and ``#`` lines are
+ignored.
 
 The file is third-party input: an ID passes only through
 ``mods.is_workshop_id`` and a name only through ``mod_ops.title_mod_name``.
@@ -19,14 +24,15 @@ from dataclasses import dataclass, field
 from html.parser import HTMLParser
 
 # The most a list file may be. The Launcher writes about 450 bytes a mod plus
-# a 2 KB stylesheet, so 2 MB is thousands of mods.
+# a 2 KB stylesheet, so 2 MB is thousands of mods in either form.
 MAX_LIST_BYTES = 2 * 1024 * 1024
 
 _WORKSHOP_ID = re.compile(r"[?&]id=(\d+)")
+_TEXT_FIELD_SPLIT = re.compile(r"[,;\t]")
 
 
 class LauncherListError(ValueError):
-    """The file is not a DayZ Launcher mod list."""
+    """The file is not a mod list: neither a Launcher export nor ``name, id`` lines."""
 
 
 @dataclass(frozen=True)
@@ -79,29 +85,58 @@ class _RowCollector(HTMLParser):
             self._name.append(data)
 
 
-def parse(text: str) -> LauncherList:
-    """The mods in a Launcher export, in the file's order, each ID once.
+def _id_from(field: str) -> str:
+    """The Workshop ID a field names: the number itself or an address's ``id=``."""
+    field = field.strip().strip('"\'').strip()
+    match = _WORKSHOP_ID.search(field)
+    return match.group(1) if match else field
 
-    Raises ``LauncherListError`` when the file holds no ModContainer row.
+
+def _html_rows(text: str) -> list[tuple[str, str]]:
+    """``(display name, workshop id field)`` per Launcher ModContainer row."""
+    collector = _RowCollector()
+    collector.feed(text)
+    collector.close()
+    return [(title, _id_from(href)) for title, href in collector.rows]
+
+
+def _text_rows(text: str) -> list[tuple[str, str]]:
+    """``(name, workshop id field)`` per ``name, id`` line. A first line whose
+    last field is not a number is a header (``name,id``) and is left out."""
+    rows: list[tuple[str, str]] = []
+    for i, line in enumerate(text.splitlines()):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = _TEXT_FIELD_SPLIT.split(line)
+        wid = _id_from(parts[-1])
+        name = line[: len(line) - len(parts[-1])].rstrip(",;\t ").strip().strip('"\'').strip()
+        if i == 0 and not wid.isdigit() and not rows:
+            continue
+        rows.append((" ".join(name.split()), wid))
+    return rows
+
+
+def parse(text: str) -> LauncherList:
+    """The mods in a list file, in the file's order, each ID once.
+
+    Raises ``LauncherListError`` when the file names no mod at all.
     """
     from app.modmgr.mod_ops import title_mod_name
     from app.modmgr.mods import is_workshop_id
 
-    collector = _RowCollector()
-    collector.feed(text)
-    collector.close()
-    if not collector.rows:
+    rows = _html_rows(text) or ([] if "<html" in text.lower() else _text_rows(text))
+    if not rows:
         raise LauncherListError(
-            "No mods found. Export the list from the DayZ Launcher: Mods → Share → Export to file."
+            "No mods found. Export the list from the DayZ Launcher (Mods → Share → Export to "
+            "file), or write one mod a line as: name, workshop id."
         )
 
     result = LauncherList()
     seen: set[str] = set()
-    for title, href in collector.rows:
-        match = _WORKSHOP_ID.search(href)
-        wid = match.group(1) if match else ""
+    for title, wid in rows:
         if not is_workshop_id(wid):
-            result.skipped.append(title or href or "(unnamed)")
+            result.skipped.append(title or wid or "(unnamed)")
             continue
         if wid in seen:
             continue
@@ -115,7 +150,7 @@ def decode(data: bytes) -> str:
     try:
         return data.decode("utf-8-sig")
     except UnicodeDecodeError as e:
-        raise LauncherListError("The file is not UTF-8 text, so it is not a DayZ Launcher list.") from e
+        raise LauncherListError("The file is not UTF-8 text, so it is not a mod list.") from e
 
 
 def installed_ids(config) -> set[str]:

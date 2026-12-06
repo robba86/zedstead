@@ -234,8 +234,9 @@ def mods_help_payload() -> dict:
             "By ID": "Install a mod by its Steam Workshop ID, the number at the end of the "
             "mod's Workshop page address.",
             "Launcher list": "Install the mods in a list exported from the DayZ Launcher "
-            "(Mods, then Share → Export to file). Each mod installs by its Workshop ID under "
-            "the Launcher's name, unless Zedstead already knows one for that ID.",
+            "(Mods, then Share → Export to file), or in a text or CSV file with one "
+            "\"name, workshop id\" a line. Each mod installs by its Workshop ID under the "
+            "list's name, unless Zedstead already knows one for that ID.",
             # Installing one runs SteamCMD for it first (POST /api/mods/install
             # always downloads; Update relies on that), so the old "without
             # downloading again" was untrue.
@@ -1305,7 +1306,8 @@ async def install_mods(body: ModInstallRequest, state: WebState = Depends(get_st
 
 @router.post("/launcher-list")
 async def read_launcher_list(request: Request, state: WebState = Depends(get_state)) -> dict:
-    """The mods in an uploaded DayZ Launcher export (the raw file as the body).
+    """The mods in an uploaded mod list: a DayZ Launcher export or ``name, id``
+    lines (the raw file as the body).
 
     Reads only: the page shows the list and installs it through
     ``POST /api/mods/install`` with the ``ids`` and ``id_names`` returned here.

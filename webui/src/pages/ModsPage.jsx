@@ -2349,11 +2349,12 @@ export default function ModsPage() {
 
           {installTab === 'Launcher list' && (
             <div className="card">
-              <h2>Import a DayZ Launcher list</h2>
+              <h2>Import a mod list</h2>
               <PanelNote>
-                In the DayZ Launcher, open Mods, pick the mods, then Share → Export to file. Choose that
-                file here: Zedstead lists its Workshop mods the server does not have yet, all ticked.
-                A local mod has no Workshop ID and is left out.
+                In the DayZ Launcher, open Mods, pick the mods, then Share → Export to file. Or write a
+                text or CSV file with one mod a line: <code>CF, 1559212036</code>. Choose the file
+                here: Zedstead lists its Workshop mods the server does not have yet, all ticked. A mod
+                without a Workshop ID is left out.
               </PanelNote>
               <div className="action-bar">
                 <button
@@ -2366,7 +2367,7 @@ export default function ModsPage() {
                 <input
                   ref={launcherInput}
                   type="file"
-                  accept=".html,.htm,text/html"
+                  accept=".html,.htm,.txt,.csv,text/html,text/plain,text/csv"
                   hidden
                   onChange={readLauncherList}
                 />

@@ -1,4 +1,4 @@
-"""The DayZ Launcher mod list import: the parser, `zsm mods import` and
+"""The mod list import (a DayZ Launcher export or name, id lines): the parser, `zsm mods import` and
 `POST /api/mods/launcher-list` (app/modmgr/launcher_list.py)."""
 
 from __future__ import annotations
@@ -65,6 +65,33 @@ def test_decode_takes_a_bom_and_refuses_binary():
     assert launcher_list.decode("﻿<html>".encode()) == "<html>"
     with pytest.raises(launcher_list.LauncherListError):
         launcher_list.decode(b"\xff\xfe\x00bad")
+
+
+def test_parse_reads_name_and_id_lines():
+    text = (
+        "name,id\n"
+        "Alpha Kit, 1000000001\n"
+        "\n"
+        "# a comment\n"
+        '"Beta, the sequel"; 1000000002\n'
+        "Gamma\thttps://steamcommunity.com/sharedfiles/filedetails/?id=1000000003\n"
+        "1000000004\n"
+        "Broken, not-a-number\n"
+        "Alpha again, 1000000001\n"
+    )
+    parsed = launcher_list.parse(text)
+    assert [(m.workshop_id, m.name) for m in parsed.mods] == [
+        ("1000000001", "@Alpha Kit"),
+        ("1000000002", "@Beta, the sequel"),
+        ("1000000003", "@Gamma"),
+        ("1000000004", None),
+    ]
+    assert parsed.skipped == ["Broken"]
+
+
+def test_an_html_page_without_launcher_rows_is_not_read_as_text():
+    with pytest.raises(launcher_list.LauncherListError):
+        launcher_list.parse("<html><body>Alpha, 1000000001</body></html>")
 
 
 # ── zsm mods import ──────────────────────────────────────────────────
@@ -140,6 +167,12 @@ def test_web_refuses_a_file_that_is_not_a_list(client):
     resp = client.post("/api/mods/launcher-list", content=b"<html>nothing</html>")
     assert resp.status_code == 400
     assert "Export to file" in resp.json()["detail"]
+
+
+def test_web_reads_a_text_list(client):
+    resp = client.post("/api/mods/launcher-list", content=b"Alpha Kit, 1000000001\n")
+    assert resp.status_code == 200
+    assert [(m["id"], m["name"]) for m in resp.json()["mods"]] == [("1000000001", "@Alpha Kit")]
 
 
 def test_web_refuses_a_list_past_the_cap(client, monkeypatch):

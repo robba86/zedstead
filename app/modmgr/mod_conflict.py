@@ -650,14 +650,15 @@ class _PboHeaderReader:
         return value
 
 
-def _locate_pbo_entry(f, target_lower: str) -> tuple[int, int] | None:
-    """``(file offset, size)`` of the first entry named *target_lower*.
+def _locate_pbo_entries(f, targets: tuple[str, ...]) -> list[tuple[str, int, int]]:
+    """``(normalized name, file offset, size)`` of every entry whose file name
+    is one of *targets* (lowercase), in header order.
 
     PBO format: header entries (null-terminated name + 5x uint32), then
     an empty-name entry marking end of headers, followed by raw data blocks.
     """
     header = _PboHeaderReader(f)
-    found: tuple[int, int] | None = None  # (offset into the data section, size)
+    found: list[tuple[str, int, int]] = []  # offsets into the data section
     data_offset = 0
     while True:
         raw = header.cstring()
@@ -679,13 +680,18 @@ def _locate_pbo_entry(f, target_lower: str) -> tuple[int, int] | None:
             # Empty name + not version = end of header
             break
         norm = name.replace("\\", "/").lower()
-        if found is None and (norm == target_lower or norm.endswith("/" + target_lower)):
-            found = (data_offset, data_size)
+        if norm.rsplit("/", 1)[-1] in targets:
+            found.append((norm, data_offset, data_size))
         data_offset += data_size
-    if found is None:
-        return None
     # The data section starts right after the header.
-    return header.offset + found[0], found[1]
+    return [(norm, header.offset + off, size) for norm, off, size in found]
+
+
+def _locate_pbo_entry(f, target_lower: str) -> tuple[int, int] | None:
+    """``(file offset, size)`` of the first entry named *target_lower*."""
+    for _norm, offset, size in _locate_pbo_entries(f, (target_lower,)):
+        return offset, size
+    return None
 
 
 def _read_pbo_entry(pbo_path: Path, target: str) -> bytes | None:
@@ -705,6 +711,32 @@ def _read_pbo_entry(pbo_path: Path, target: str) -> bytes | None:
             return f.read(size)
     except OSError:
         return None
+
+
+def _read_pbo_configs(pbo_path: Path) -> list[tuple[bytes, bool]]:
+    """``(data, is_binary)`` for every config in a PBO, one per folder.
+
+    A PBO can hold more than one: SSM Tactical belt keeps CfgPatches in the root
+    ``config.cpp`` and its items in ``Wbelt/config.cpp``, so reading only the
+    first hid every item it defines. In one folder ``config.bin`` wins over
+    ``config.cpp``, as the game loads it.
+    """
+    try:
+        with open(pbo_path, "rb") as f:
+            entries = _locate_pbo_entries(f, ("config.bin", "config.cpp"))
+            by_folder: dict[str, tuple[int, int, bool]] = {}
+            for norm, offset, size in entries:
+                folder, _, file_name = norm.rpartition("/")
+                is_binary = file_name == "config.bin"
+                if folder not in by_folder or (is_binary and not by_folder[folder][2]):
+                    by_folder[folder] = (offset, size, is_binary)
+            out: list[tuple[bytes, bool]] = []
+            for offset, size, is_binary in by_folder.values():
+                f.seek(offset)
+                out.append((f.read(size), is_binary))
+            return out
+    except OSError:
+        return []
 
 
 def _extract_required_addons_binary(data: bytes) -> list[str]:
@@ -842,7 +874,8 @@ _CLASSNAME_CACHE_FILE = ".pbo_classname_cache.json"
 # 2: forward declarations no longer end the scan (every list cached before was empty).
 # 3: entries hold one list per config section, so a caller asking for CfgWeapons
 #    is not answered with the CfgVehicles list an older entry happened to cache.
-_CLASSNAME_CACHE_VERSION = 3
+# 4: every config in a PBO is read, not only the first (`_read_pbo_configs`).
+_CLASSNAME_CACHE_VERSION = 4
 
 # What `types.xml` may name. CfgVehicles alone is right for "spawn one of these"
 # (the spawn test, the map editor's class lists); the central economy also
@@ -882,19 +915,10 @@ def extract_mod_classnames(
 
     all_names: list[str] = []
     for pbo_path in pbos:
-        data = _read_pbo_entry(pbo_path, "config.bin")
-        is_binary = data is not None
-        if data is None:
-            data = _read_pbo_entry(pbo_path, "config.cpp")
-        if data is None:
-            continue
-
-        for section in sections:
-            if is_binary:
-                names = _extract_class_names_binary(data, section)
-            else:
-                names = _extract_class_names_text(data, section)
-            all_names.extend(names)
+        for data, is_binary in _read_pbo_configs(pbo_path):
+            extract = _extract_class_names_binary if is_binary else _extract_class_names_text
+            for section in sections:
+                all_names.extend(extract(data, section))
 
     return all_names
 
@@ -983,15 +1007,10 @@ def extract_mod_class_info(
     """
     out: list[ClassInfo] = []
     for pbo_path in _get_mod_pbos(server_dir, mod_name):
-        data = _read_pbo_entry(pbo_path, "config.bin")
-        if data is not None:
+        for data, is_binary in _read_pbo_configs(pbo_path):
+            extract = _class_info_binary if is_binary else _class_info_text
             for section in sections:
-                out.extend(_class_info_binary(data, section))
-            continue
-        data = _read_pbo_entry(pbo_path, "config.cpp")
-        if data is not None:
-            for section in sections:
-                out.extend(_class_info_text(data, section))
+                out.extend(extract(data, section))
     return out
 
 

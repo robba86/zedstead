@@ -956,3 +956,29 @@ def test_a_manual_order_that_breaks_a_dependency_is_a_finding(sample_config, mon
     assert (item.severity, item.category, item.mod_name) == ("warning", "load_order", "@TraderPlus")
     assert item.message == "@TraderPlus loads before @CF, which it requires"
     assert conflict_fix(item)["links"] == [{"label": "Installed mods", "to": MODS_INSTALLED}]
+
+
+def test_items_in_a_second_config_of_one_pbo_are_found(tmp_path):
+    """SSM Tactical belt keeps CfgPatches in the root config.cpp and its items in
+    Wbelt\\config.cpp. Only the first config used to be read, so Doctor and Auto
+    configure saw no items and the belt never got a types entry."""
+    from app.modmgr.mod_conflict import extract_mod_class_info, extract_mod_classnames
+
+    root = b"class CfgPatches { class SSM_Wbelt { requiredAddons[] = {\"DZ_Data\"}; }; };"
+    items = (
+        b"class CfgVehicles {\n class MilitaryBelt;\n"
+        b" class SP_Wbelt1: MilitaryBelt { scope = 2; };\n"
+        b" class SP_Wbelt2: MilitaryBelt { scope = 2; };\n};"
+    )
+    addons = tmp_path / "@Belt" / "Addons"
+    addons.mkdir(parents=True)
+    (addons / "belt.pbo").write_bytes(
+        _build_pbo({"config.cpp": root, "scripts\\Wbelt.c": b"//", "Wbelt\\config.cpp": items})
+    )
+
+    assert {"SP_Wbelt1", "SP_Wbelt2"} <= set(extract_mod_classnames(tmp_path, "@Belt", ("CfgVehicles",)))
+    infos = extract_mod_class_info(tmp_path, "@Belt")
+    assert [(i.name, i.parent, i.scope) for i in infos] == [
+        ("SP_Wbelt1", "MilitaryBelt", 2),
+        ("SP_Wbelt2", "MilitaryBelt", 2),
+    ]

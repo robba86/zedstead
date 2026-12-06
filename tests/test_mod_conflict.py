@@ -806,8 +806,8 @@ def test_a_mod_name_that_is_not_one_folder_is_never_read(tmp_path, monkeypatch):
             _build_pbo({"config.bin": _build_rap_config(f"{folder.parent.name[1:]}_Addon", ["DZ_Data"])})
         )
     opened = []
-    real = mod_conflict._read_pbo_entry
-    monkeypatch.setattr(mod_conflict, "_read_pbo_entry", lambda pbo, name: (opened.append(pbo), real(pbo, name))[1])
+    real = mod_conflict._read_pbo_configs
+    monkeypatch.setattr(mod_conflict, "_read_pbo_configs", lambda pbo: (opened.append(pbo), real(pbo))[1])
 
     names = ["@Good", "../outside/@Evil", str(tmp_path / "outside" / "@Evil"), "", ".", ".."]
     provided, _requires, _, _ = mod_conflict.scan_mod_pbos_cached(server, names)
@@ -815,6 +815,75 @@ def test_a_mod_name_that_is_not_one_folder_is_never_read(tmp_path, monkeypatch):
     assert set(provided.values()) == {"@Good"} and "good_addon" in provided
     assert {p.parent.parent.name for p in opened} == {"@Good"}
     assert "evil_addon" not in (server / ".pbo_addon_cache.json").read_text().lower()
+
+
+# R67: the load order read only the first config of a PBO, and read a text
+# config.cpp with the binary parser, so it found nothing in either.
+_ROOT_CPP = b"""class CfgPatches
+{
+    class Kit_Main
+    {
+        units[] = {};
+        requiredAddons[] = { "DZ_Data" };
+    };
+};
+"""
+_SUB_CPP = b"""class CfgPatches
+{
+    class Kit_Belt
+    {
+        // requiredAddons[] = { "Commented_Out" };
+        requiredAddons[] =
+        {
+            "Other_Core",
+            "DZ_Characters"
+        };
+    };
+};
+class CfgVehicles { class MilitaryBelt; };
+"""
+
+
+def test_scan_reads_every_text_config_in_a_pbo(tmp_path):
+    from app.modmgr.mod_conflict import _scan_mod_pbos
+
+    addons = tmp_path / "@Kit" / "addons"
+    addons.mkdir(parents=True)
+    (addons / "kit.pbo").write_bytes(_build_pbo({"config.cpp": _ROOT_CPP, "belt\\config.cpp": _SUB_CPP}))
+
+    provided, required, pbos, configs = _scan_mod_pbos(tmp_path, "@Kit")
+
+    assert {"kit", "kit_main", "kit_belt"} <= provided.keys()
+    assert required == ["DZ_Data", "Other_Core", "DZ_Characters"]
+    assert (pbos, configs) == (1, 2)
+
+
+def test_a_second_config_orders_the_mod_after_what_it_requires(tmp_path):
+    addons = tmp_path / "@Kit" / "addons"
+    addons.mkdir(parents=True)
+    (addons / "kit.pbo").write_bytes(_build_pbo({"config.cpp": _ROOT_CPP, "belt\\config.cpp": _SUB_CPP}))
+    core = tmp_path / "@Other" / "addons"
+    core.mkdir(parents=True)
+    (core / "other.pbo").write_bytes(_build_pbo({"config.bin": _build_rap_config("Other_Core", [])}))
+
+    assert resolve_mod_load_order(["@Kit", "@Other"], tmp_path) == ["@Other", "@Kit"]
+
+
+def test_an_addon_cache_entry_from_before_r67_is_scanned_again(tmp_path):
+    import json
+
+    from app.modmgr.mod_conflict import _get_mod_pbo_mtime, scan_mod_pbos_cached
+
+    addons = tmp_path / "@Kit" / "addons"
+    addons.mkdir(parents=True)
+    (addons / "kit.pbo").write_bytes(_build_pbo({"config.cpp": _ROOT_CPP, "belt\\config.cpp": _SUB_CPP}))
+    old_entry = {"mtime": _get_mod_pbo_mtime(tmp_path, "@Kit"), "provided": {"kit": "@Kit"},
+                 "requires": [], "pbo_count": 1, "config_count": 1}
+    (tmp_path / ".pbo_addon_cache.json").write_text(json.dumps({"@Kit": old_entry}))
+
+    _provided, requirements, _, _ = scan_mod_pbos_cached(tmp_path, ["@Kit"])
+
+    assert requirements["@Kit"] == ["DZ_Data", "Other_Core", "DZ_Characters"]
 
 
 class TestResolveModLoadOrder:

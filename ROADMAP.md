@@ -73,8 +73,7 @@ A bug that breaks a server or loses data does not wait for this list: report it 
 63. R64 **Improve Quick tweak - say what 1x means on a card**
 64. R65 **Motorbikes on community maps - a quick tweak adds the 1.30 bikes to a mission that lacks them, with positions from its car spawns**
 65. R66 **Download mods without installing them - `zsm mods download <id>...` (and a Launcher list file) fetches Workshop items into the workshop folder, leaving the mod list and server dir untouched**
-66. R67 **Load order reads every config in a PBO - `_scan_mod_pbos` takes CfgPatches and requiredAddons only from the first config.cpp/config.bin, so a mod with a second config in a subfolder (SSM Tactical belt) hides what that one requires**
-67. R68 **Text config class names skip forward declarations - `_extract_class_names_text` counts `class MilitaryBelt;` as a class the mod defines, unlike the binary reader**
+66. R68 **Text config class names skip forward declarations - `_extract_class_names_text` counts `class MilitaryBelt;` as a class the mod defines, unlike the binary reader**
 
 ## Not planned
 

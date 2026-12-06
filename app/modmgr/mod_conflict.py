@@ -299,6 +299,10 @@ def check_missing_bikeys(config: DayzConfig) -> list[ConflictItem]:
 _VANILLA_PREFIXES = ("DZ_", "JM_", "DayZ")
 
 _CACHE_FILE = ".pbo_addon_cache.json"
+# Bump when the scan changes what an unchanged PBO yields, so an older entry is
+# re-read rather than trusted on its matching mtime.
+# 2: every config in a PBO is read, and text config.cpp too (`_scan_mod_pbos`).
+_ADDON_CACHE_VERSION = 2
 
 
 def _get_mod_pbos(server_dir: Path, mod_name: str) -> list[Path]:
@@ -372,21 +376,20 @@ def _scan_mod_pbos(
     config_count = 0
     for pbo_path in pbos:
         pbo_count += 1
-        data = _read_pbo_entry(pbo_path, "config.bin")
-        if data is None:
-            data = _read_pbo_entry(pbo_path, "config.cpp")
-        if data is None:
-            provided[pbo_path.stem.lower()] = mod_name
-            continue
-
-        config_count += 1
-        addon_name = _extract_addon_name_binary(data)
-        if addon_name:
-            provided[addon_name.lower()] = mod_name
         provided[pbo_path.stem.lower()] = mod_name
-
-        for req in _extract_required_addons_binary(data):
-            required.append(req)
+        # Every config in the PBO, binary or text: SSM Tactical belt keeps a
+        # second CfgPatches with its own requiredAddons in Wbelt/config.cpp.
+        for data, is_binary in _read_pbo_configs(pbo_path):
+            config_count += 1
+            if is_binary:
+                addon_name = _extract_addon_name_binary(data)
+                reqs = _extract_required_addons_binary(data)
+            else:
+                addon_name = _extract_addon_name_text(data)
+                reqs = _extract_required_addons_text(data)
+            if addon_name:
+                provided[addon_name.lower()] = mod_name
+            required.extend(r for r in reqs if r not in required)
 
     return provided, required, pbo_count, config_count
 
@@ -411,7 +414,12 @@ def scan_mod_pbos_cached(
         current_mtime = _get_mod_pbo_mtime(server_dir, mod_name)
         cached_entry = cache.get(mod_name)
 
-        if cached_entry and cached_entry.get("mtime") == current_mtime and current_mtime > 0:
+        if (
+            cached_entry
+            and cached_entry.get("mtime") == current_mtime
+            and current_mtime > 0
+            and cached_entry.get("version") == _ADDON_CACHE_VERSION
+        ):
             # Use cached data
             for addon, provider in cached_entry.get("provided", {}).items():
                 all_provided[addon] = provider
@@ -433,6 +441,7 @@ def scan_mod_pbos_cached(
 
             cache[mod_name] = {
                 "mtime": current_mtime,
+                "version": _ADDON_CACHE_VERSION,
                 "provided": dict(provided),
                 "requires": required,
                 "pbo_count": pbo_count,
@@ -785,6 +794,27 @@ def _extract_required_addons_binary(data: bytes) -> list[str]:
 
         pos = idx + 1
     return results
+
+
+_RE_CPP_COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.DOTALL)
+_RE_REQUIRED_ADDONS = re.compile(r"\brequiredAddons\s*\[\s*\]\s*\+?=\s*\{(.*?)\}", re.DOTALL | re.IGNORECASE)
+
+
+def _extract_required_addons_text(data: bytes) -> list[str]:
+    """requiredAddons strings from a text config.cpp, comments left out."""
+    text = _RE_CPP_COMMENT.sub("", data.decode("utf-8", errors="ignore"))
+    results: list[str] = []
+    for block in _RE_REQUIRED_ADDONS.findall(text):
+        results.extend(n for n in re.findall(r'"([^"]*)"', block) if len(n) >= 2)
+    return results
+
+
+def _extract_addon_name_text(data: bytes) -> str:
+    """The first CfgPatches class of a text config.cpp, as the binary reader
+    takes the first of a config.bin."""
+    text = _RE_CPP_COMMENT.sub("", data.decode("utf-8", errors="ignore"))
+    names = _extract_class_names_text(text.encode("utf-8"), "CfgPatches")
+    return names[0] if names else ""
 
 
 def _extract_class_names_binary(data: bytes, section: str = "CfgVehicles") -> list[str]:

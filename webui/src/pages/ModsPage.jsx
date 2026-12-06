@@ -354,6 +354,9 @@ function ModPicker({
     ? sorted.filter((m) => m.name.toLowerCase().includes(q) || String(m.id).includes(q))
     : sorted
   const count = Object.values(selected).filter(Boolean).length
+  // A tile marked `installed` is shown for the whole picture (a mod list
+  // file names mods the server has already) but can never be ticked.
+  const tickable = useMemo(() => visible.filter((m) => !m.installed), [visible])
   const action = (
     <button className={danger ? 'btn btn-danger' : 'btn btn-primary'} disabled={!count} onClick={onAction}>
       <ActionIcon aria-hidden="true" />
@@ -362,23 +365,23 @@ function ModPicker({
   )
 
   // A shift-click ticks every shown tile between it and the last one clicked.
-  const toggle = useRangeTick(useMemo(() => visible.map(keyOf), [visible, keyOf]), setSelected)
+  const toggle = useRangeTick(useMemo(() => tickable.map(keyOf), [tickable, keyOf]), setSelected)
 
   // Search lists every mod zsm knows (942 on the test box), so one click on
   // an unfiltered list ticks hundreds. Past this many it asks first.
   async function selectShown() {
-    if (visible.length > LARGE_SELECTION) {
+    if (tickable.length > LARGE_SELECTION) {
       const ok = await confirm({
-        title: `Select all ${visible.length} mods?`,
+        title: `Select all ${tickable.length} mods?`,
         message: `"${actionLabel}" then acts on every one of them. Filter the list first to select only the mods you want.`,
-        confirmLabel: `Tick ${visible.length}`,
+        confirmLabel: `Tick ${tickable.length}`,
         danger: true,
       })
       if (!ok) return
     }
     setSelected((prev) => {
       const next = { ...prev }
-      for (const m of visible) next[keyOf(m)] = true
+      for (const m of tickable) next[keyOf(m)] = true
       return next
     })
   }
@@ -398,7 +401,7 @@ function ModPicker({
           {count ? ` · ${count} selected` : ''}
         </span>
         <span className="mod-picker-bulk">
-          <button className="btn btn-small btn-ghost" disabled={!visible.length} onClick={selectShown}>
+          <button className="btn btn-small btn-ghost" disabled={!tickable.length} onClick={selectShown}>
             Select shown
           </button>
           <button className="btn btn-small btn-ghost" disabled={!count} onClick={() => setSelected({})}>
@@ -415,17 +418,25 @@ function ModPicker({
             // it; the mod's info is the whole tile's tooltip.
             <li
               key={keyOf(m)}
-              className={selected[keyOf(m)] ? 'mod-tile selected' : 'mod-tile'}
+              className={m.installed ? 'mod-tile installed' : selected[keyOf(m)] ? 'mod-tile selected' : 'mod-tile'}
               {...tooltipAttrs(m.info, { keep: true })}
             >
-              <label className="mod-tile-check" aria-label={`Select ${m.name}`}>
-                <input type="checkbox" checked={!!selected[keyOf(m)]} onChange={(e) => toggle(keyOf(m), e)} />
+              <label className="mod-tile-check" aria-label={m.installed ? `${m.name} is installed` : `Select ${m.name}`}>
+                <input
+                  type="checkbox"
+                  checked={!m.installed && !!selected[keyOf(m)]}
+                  disabled={m.installed}
+                  onChange={(e) => toggle(keyOf(m), e)}
+                />
               </label>
               <span className="mod-tile-body">
                 <Link className="mod-link mod-tile-name" to={modLink(linkById && m.id ? m.id : m.name)}>
                   {m.name}
                 </Link>
-                <span className="dep-info">{m.id ? <WorkshopLink id={m.id} /> : 'No Workshop ID'}</span>
+                <span className="dep-info">
+                  {m.id ? <WorkshopLink id={m.id} /> : 'No Workshop ID'}
+                  {m.installed && <span className="status-pill status-pill-success">Installed</span>}
+                </span>
               </span>
             </li>
           ))}
@@ -1269,17 +1280,17 @@ export default function ModsPage() {
     setLauncherReading(true)
     try {
       const res = await api.postFile('/api/mods/launcher-list', file)
-      const items = res.mods
-        .filter((m) => !m.installed)
-        .map((m) => ({ name: m.name || `@${m.id}`, id: m.id }))
+      const items = res.mods.map((m) => ({ name: m.name || `@${m.id}`, id: m.id, installed: m.installed }))
+      const missing = items.filter((m) => !m.installed)
       setLauncherList({
         file: file.name,
         items,
-        installed: res.mods.length - items.length,
+        missing: missing.length,
+        installed: items.length - missing.length,
         skipped: res.skipped,
       })
       setLauncherFilter('')
-      setLauncherSelected(Object.fromEntries(items.map((m) => [m.name, true])))
+      setLauncherSelected(Object.fromEntries(missing.map((m) => [m.name, true])))
     } catch (err) {
       pushToast(err.message || 'Could not read the list', 'error')
     } finally {
@@ -2353,8 +2364,9 @@ export default function ModsPage() {
               <PanelNote>
                 In the DayZ Launcher, open Mods, pick the mods, then Share → Export to file. Or write a
                 text or CSV file with one mod a line: <code>CF, 1559212036</code>. Choose the file
-                here: Zedstead lists its Workshop mods the server does not have yet, all ticked. A mod
-                without a Workshop ID is left out.
+                here: Zedstead lists every Workshop mod in it and ticks the ones the server does not have
+                yet. The installed ones are shown but cannot be ticked. A mod without a Workshop ID is
+                left out.
               </PanelNote>
               <div className="action-bar">
                 <button
@@ -2375,7 +2387,7 @@ export default function ModsPage() {
               {launcherList && (
                 <>
                   <PanelNote>
-                    {launcherList.file}: {launcherList.items.length} to install
+                    {launcherList.file}: {launcherList.missing} to install
                     {launcherList.installed ? `, ${launcherList.installed} already installed` : ''}
                     {launcherList.skipped.length
                       ? `, ${launcherList.skipped.length} left out (no Workshop ID): ${launcherList.skipped.join(', ')}`
@@ -2392,7 +2404,7 @@ export default function ModsPage() {
                     onAction={() => installPicked(launcherSelected, setLauncherSelected, launcherList.items, true)}
                     needsSteam
                     tip={help.actions?.install_selected}
-                    emptyMessage="Every mod in this list is installed already."
+                    emptyMessage="This list names no Workshop mod."
                     linkById
                   />
                 </>

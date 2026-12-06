@@ -4339,6 +4339,23 @@ button.status-pill:hover {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
+/* Shown for the whole list but not tickable: already on the server. */
+.mod-tile.installed {
+  opacity: 0.6;
+}
+
+.mod-tile.installed .mod-tile-check {
+  cursor: default;
+}
+
+.mod-tile.installed .mod-tile-check:hover {
+  background: none;
+}
+
+.mod-tile.installed .dep-info .status-pill {
+  margin-left: 6px;
+}
+
 .mod-tile-body {
   display: flex;
   flex-direction: column;

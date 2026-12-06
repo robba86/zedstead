@@ -1,5 +1,7 @@
 """zsm mods — list, add, remove mods."""
 
+from pathlib import Path
+
 import click
 from rich.console import Console
 from rich.markup import escape
@@ -90,34 +92,45 @@ def _resolve_and_add_mod(config: DayzConfig, name: str) -> None:
     console.print(f"[green]Added {escape(name)} to the mod list[/green]")
     _mark_known_server_side(config, [name])
 
-    # Check for missing dependencies
     if mod_id:
-        cached_ids = modlist.workshop_ids(config)
-        installed_mods = modlist.installed(config)
-        installed_ids = set(resolve_names_to_ids(installed_mods, cached_ids).values())
-        missing = get_missing_deps([mod_id], installed_ids)
-        if missing:
-            dep_names = escape(", ".join(n for _, n in missing))
-            console.print(f"\n[yellow]{escape(name)} requires: {dep_names}[/yellow]")
-            if confirm(f"Also add these dependencies?"):
-                for dep_id, dep_name in missing:
-                    modlist.remember_id(config, dep_name, dep_id)
-                    if modlist.add(config, dep_name):
-                        console.print(f"  [green]Added {escape(dep_name)} to the mod list[/green]")
-                    else:
-                        console.print(f"  [dim]{escape(dep_name)} already in the mod list[/dim]")
-            else:
-                console.print(f"[yellow]Skipped dependencies. {escape(name)} may not work without them.[/yellow]")
+        _offer_missing_deps(config, [mod_id], escape(name))
 
     console.print()
     console.print("[dim]Note: The mod has been added to the mod list but is not yet downloaded.[/dim]")
+    _print_next_steps()
+    _notify_added(config, [name])
+
+
+def _offer_missing_deps(config: DayzConfig, mod_ids: list[str], label: str) -> None:
+    """Ask to add the dependencies of *mod_ids* that the mod list lacks."""
+    cached_ids = modlist.workshop_ids(config)
+    installed_ids = set(resolve_names_to_ids(modlist.installed(config), cached_ids).values())
+    missing = get_missing_deps(mod_ids, installed_ids)
+    if not missing:
+        return
+    dep_names = escape(", ".join(n for _, n in missing))
+    console.print(f"\n[yellow]{label} requires: {dep_names}[/yellow]")
+    if confirm("Also add these dependencies?"):
+        for dep_id, dep_name in missing:
+            modlist.remember_id(config, dep_name, dep_id)
+            if modlist.add(config, dep_name):
+                console.print(f"  [green]Added {escape(dep_name)} to the mod list[/green]")
+            else:
+                console.print(f"  [dim]{escape(dep_name)} already in the mod list[/dim]")
+    else:
+        console.print(f"[yellow]Skipped dependencies. {label} may not work without them.[/yellow]")
+
+
+def _print_next_steps() -> None:
     console.print('[dim]  → To download:           zsm mods download[/dim]')
     console.print('[dim]  → To copy + apply its XML: zsm mods copy[/dim]')
     console.print('[dim]  → Or run the full pipeline: zsm run all[/dim]')
 
+
+def _notify_added(config: DayzConfig, names: list[str]) -> None:
     try:
         from app.monitoring.discord_hooks import notify_mods
-        notify_mods(config, action="installed", mods=[name])
+        notify_mods(config, action="installed", mods=names)
     except Exception:
         pass
 
@@ -224,6 +237,57 @@ def add(ctx, name):
         return
 
     _resolve_and_add_mod(config, name)
+
+
+@mods_group.command(name="import")
+@click.argument("file", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--install", is_flag=True, help="Then download the mods and copy them to the server (zsm mods download + copy).")
+def import_list(file, install):
+    """Add every mod in a DayZ Launcher list to the mod list.
+
+    FILE is the Launcher's export (Mods → Share → Export to file). Each mod
+    keeps the Launcher's name unless Zedstead already knows one for its ID.
+    """
+    from app.modmgr import launcher_list
+    from app.modmgr.mod_ops import name_for_workshop_id
+
+    config = DayzConfig.load()
+    try:
+        parsed = launcher_list.parse(launcher_list.decode(file.read_bytes()))
+    except launcher_list.LauncherListError as e:
+        raise click.ClickException(str(e)) from e
+
+    for title in parsed.skipped:
+        console.print(f"[yellow]Skipped {escape(title)}: no Workshop ID (a local mod).[/yellow]")
+
+    installed = launcher_list.installed_ids(config)
+    id_to_name = {wid: n for n, wid in modlist.workshop_ids(config).items()}
+    added: list[str] = []
+    for m in parsed.mods:
+        if m.workshop_id in installed:
+            console.print(f"[dim]{escape(m.title)} is already in the mod list[/dim]")
+            continue
+        name = name_for_workshop_id(m.workshop_id, id_to_name, hint=m.name)
+        modlist.remember_id(config, name, m.workshop_id)
+        if modlist.add(config, name, m.workshop_id):
+            added.append(name)
+            console.print(f"[green]Added {escape(name)}[/green] [dim]({m.workshop_id})[/dim]")
+        else:
+            console.print(f"[dim]{escape(name)} is already in the mod list[/dim]")
+
+    console.print(f"\n[bold]{len(added)} of {len(parsed.mods)} mod(s) added to the mod list.[/bold]")
+    if not added:
+        return
+    _mark_known_server_side(config, added)
+    _offer_missing_deps(config, [m.workshop_id for m in parsed.mods], "The list")
+    _notify_added(config, added)
+
+    if install:
+        _download_mods(config)
+        _copy_mods_to_server(config)
+    else:
+        console.print("[dim]Not downloaded yet.[/dim]")
+        _print_next_steps()
 
 
 @mods_group.command()

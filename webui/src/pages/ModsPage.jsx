@@ -704,6 +704,13 @@ export default function ModsPage() {
   // Install by id.
   const [installId, setInstallId] = useState('')
   const [installIdName, setInstallIdName] = useState('')
+  // A DayZ Launcher list file: the mods it names that the server lacks
+  // (null until a file is read), and how many it named that are installed.
+  const launcherInput = useRef(null)
+  const [launcherReading, setLauncherReading] = useState(false)
+  const [launcherList, setLauncherList] = useState(null)
+  const [launcherFilter, setLauncherFilter] = useState('')
+  const [launcherSelected, setLauncherSelected] = useState({})
   // Cached / Search pickers.
   const [cachedMods, setCachedMods] = useState([])
   const [cachedFilter, setCachedFilter] = useState('')
@@ -1251,6 +1258,33 @@ export default function ModsPage() {
       setInstallId('')
       setInstallIdName('')
     })
+  }
+
+  // The backend reads the file and returns its mods; installing them goes
+  // through the same funnel as the Workshop tab, by id with the list's names.
+  async function readLauncherList(e) {
+    const file = e.target.files?.[0]
+    e.target.value = '' // so the same file can be picked again
+    if (!file) return
+    setLauncherReading(true)
+    try {
+      const res = await api.postFile('/api/mods/launcher-list', file)
+      const items = res.mods
+        .filter((m) => !m.installed)
+        .map((m) => ({ name: m.name || `@${m.id}`, id: m.id }))
+      setLauncherList({
+        file: file.name,
+        items,
+        installed: res.mods.length - items.length,
+        skipped: res.skipped,
+      })
+      setLauncherFilter('')
+      setLauncherSelected(Object.fromEntries(items.map((m) => [m.name, true])))
+    } catch (err) {
+      pushToast(err.message || 'Could not read the list', 'error')
+    } finally {
+      setLauncherReading(false)
+    }
   }
 
   function installPicked(picked, setPicked, sourceItems, byId = false) {
@@ -2310,6 +2344,58 @@ export default function ModsPage() {
                   </button>
                 </NeedsSteam>
               </div>
+            </div>
+          )}
+
+          {installTab === 'Launcher list' && (
+            <div className="card">
+              <h2>Import a DayZ Launcher list</h2>
+              <PanelNote>
+                In the DayZ Launcher, open Mods, pick the mods, then Share → Export to file. Choose that
+                file here: Zedstead lists its Workshop mods the server does not have yet, all ticked.
+                A local mod has no Workshop ID and is left out.
+              </PanelNote>
+              <div className="action-bar">
+                <button
+                  className="btn btn-ghost"
+                  disabled={launcherReading}
+                  onClick={() => launcherInput.current?.click()}
+                >
+                  {launcherReading ? 'Reading…' : 'Choose a list file…'}
+                </button>
+                <input
+                  ref={launcherInput}
+                  type="file"
+                  accept=".html,.htm,text/html"
+                  hidden
+                  onChange={readLauncherList}
+                />
+              </div>
+              {launcherList && (
+                <>
+                  <PanelNote>
+                    {launcherList.file}: {launcherList.items.length} to install
+                    {launcherList.installed ? `, ${launcherList.installed} already installed` : ''}
+                    {launcherList.skipped.length
+                      ? `, ${launcherList.skipped.length} left out (no Workshop ID): ${launcherList.skipped.join(', ')}`
+                      : ''}
+                    .
+                  </PanelNote>
+                  {installOptions}
+                  <ModPicker
+                    items={launcherList.items}
+                    filter={launcherFilter}
+                    setFilter={setLauncherFilter}
+                    selected={launcherSelected}
+                    setSelected={setLauncherSelected}
+                    onAction={() => installPicked(launcherSelected, setLauncherSelected, launcherList.items, true)}
+                    needsSteam
+                    tip={help.actions?.install_selected}
+                    emptyMessage="Every mod in this list is installed already."
+                    linkById
+                  />
+                </>
+              )}
             </div>
           )}
 

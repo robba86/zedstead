@@ -1,5 +1,5 @@
 """GET/POST /api/mods, /api/mods/search, /api/mods/cached, /api/mods/known,
-/api/mods/expansion, /api/mods/install, /api/mods/uninstall,
+/api/mods/expansion, /api/mods/install, /api/mods/launcher-list, /api/mods/uninstall,
 /api/mods/{name}/enable|disable,
 /api/mods/updates, /api/mods/check-updates, /api/mods/conflicts,
 /api/mods/load-order, /api/mods/missing-deps, /api/mods/xml-status,
@@ -15,9 +15,9 @@ import functools
 import dataclasses
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
-from app.modmgr import expansion, mod_conflict, mod_ops, modlist, mods, workshop_api
+from app.modmgr import expansion, launcher_list, mod_conflict, mod_ops, modlist, mods, workshop_api
 from app.modmgr.mod_info import build_mod_info_map
 from app.ops import pipeline
 from app.server import service_control
@@ -224,8 +224,8 @@ def mods_help_payload() -> dict:
             "mod on or off, choose whether players need it too, change the load order, "
             "update it or uninstall it.",
             "Install": "Add a mod to the server: one Zedstead has editors for, one you name or "
-            "know the Workshop ID of, one already downloaded, or DayZ-Expansion module by "
-            "module. " + m.get("Install", ""),
+            "know the Workshop ID of, the mods in a DayZ Launcher list, one already downloaded, "
+            "or DayZ-Expansion module by module. " + m.get("Install", ""),
             "Supported": "The mods Zedstead has editors for: TraderPlus, DayZ-Expansion, "
             "Dynamic AI, RadZone and ToxicZone. Each gets its own tab under Configs → Mods.",
             "By Name": "Install mods by name. Zedstead looks the Workshop ID up in what it "
@@ -233,6 +233,9 @@ def mods_help_payload() -> dict:
             "that title.",
             "By ID": "Install a mod by its Steam Workshop ID, the number at the end of the "
             "mod's Workshop page address.",
+            "Launcher list": "Install the mods in a list exported from the DayZ Launcher "
+            "(Mods, then Share → Export to file). Each mod installs by its Workshop ID under "
+            "the Launcher's name, unless Zedstead already knows one for that ID.",
             # Installing one runs SteamCMD for it first (POST /api/mods/install
             # always downloads; Update relies on that), so the old "without
             # downloading again" was untrue.
@@ -1298,6 +1301,30 @@ async def install_mods(body: ModInstallRequest, state: WebState = Depends(get_st
     except JobConflictError as e:
         return conflict_response(e)
     return {"job_id": job.id}
+
+
+@router.post("/launcher-list")
+async def read_launcher_list(request: Request, state: WebState = Depends(get_state)) -> dict:
+    """The mods in an uploaded DayZ Launcher export (the raw file as the body).
+
+    Reads only: the page shows the list and installs it through
+    ``POST /api/mods/install`` with the ``ids`` and ``id_names`` returned here.
+    """
+    from app.web.uploads import read_bounded
+
+    data = await read_bounded(request, launcher_list.MAX_LIST_BYTES)
+    try:
+        parsed = launcher_list.parse(launcher_list.decode(data))
+    except launcher_list.LauncherListError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    installed = await asyncio.to_thread(launcher_list.installed_ids, state.config)
+    return {
+        "mods": [
+            {"id": m.workshop_id, "title": m.title, "name": m.name, "installed": m.workshop_id in installed}
+            for m in parsed.mods
+        ],
+        "skipped": parsed.skipped,
+    }
 
 
 @router.post("/uninstall")

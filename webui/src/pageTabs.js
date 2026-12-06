@@ -62,7 +62,7 @@ export const MODS_TABS = ['Installed', 'Install', 'Conflicts', 'Updates', 'Works
 // The different ways to install a mod — sub-tabs under the Install tab.
 // Supported comes first: the mods zsm has editors for are what most people
 // came to install. app/web/routers/search.py names the same list.
-export const MODS_INSTALL_SUBTABS = ['Supported', 'By Name', 'By ID', 'Workshop', 'Search', 'Expansion']
+export const MODS_INSTALL_SUBTABS = ['Supported', 'By Name', 'By ID', 'Launcher list', 'Workshop', 'Search', 'Expansion']
 
 // The design reference (/design, plan 89): the shared parts, then every
 // generic component.

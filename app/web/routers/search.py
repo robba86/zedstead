@@ -44,7 +44,7 @@ _MODS_ROLE = "admin"  # /mods
 # The Mods page's Install subtabs (webui/src/pageTabs.js MODS_INSTALL_SUBTABS);
 # every other key in GET /api/mods/help's `tabs` is a top-level tab. A test
 # keeps the two in step.
-MODS_INSTALL_SUBTABS = ("Supported", "By Name", "By ID", "Workshop", "Search", "Expansion")
+MODS_INSTALL_SUBTABS = ("Supported", "By Name", "By ID", "Launcher list", "Workshop", "Search", "Expansion")
 
 
 def _entry(kind: str, title: str, sub: str, text: str, to: str, min_role: str) -> dict:

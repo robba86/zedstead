@@ -55,24 +55,26 @@ A bug that breaks a server or loses data does not wait for this list: report it 
 45. R45 **Restore to default in every config form**
 46. R46 **Map Editor - Loot layer value tiers**
 47. R47 **Ask for a server's join password**
-48. R48 **DayZ Launcher mod lists**
-49. R49 **Improve Bans, whitelist and priority files**
-50. R50 **Improve Logs and sessions**
-51. R51 **Links to outside DayZ docs/wiki**
-52. R52 **Loot spots inside a building**
-53. R53 **Notices with the browser closed**
-54. R54 **Restart a frozen server**
-55. R55 **Timed RCon messages**
-56. R56 **A ping limit over RCon**
-57. R57 **Skip one scheduled restart**
-58. R58 **Clone a server for testing**
-59. R59 **Access per server**
-60. R60 **Roll back a Zedstead update**
-61. R61 **Log archive**
-62. R62 **Loot recommendations**
-63. R63 **A page for each player**
-64. R64 **Improve Quick tweak - say what 1x means on a card**
-65. R65 **Motorbikes on community maps - a quick tweak adds the 1.30 bikes to a mission that lacks them, with positions from its car spawns**
+48. R49 **Improve Bans, whitelist and priority files**
+49. R50 **Improve Logs and sessions**
+50. R51 **Links to outside DayZ docs/wiki**
+51. R52 **Loot spots inside a building**
+52. R53 **Notices with the browser closed**
+53. R54 **Restart a frozen server**
+54. R55 **Timed RCon messages**
+55. R56 **A ping limit over RCon**
+56. R57 **Skip one scheduled restart**
+57. R58 **Clone a server for testing**
+58. R59 **Access per server**
+59. R60 **Roll back a Zedstead update**
+60. R61 **Log archive**
+61. R62 **Loot recommendations**
+62. R63 **A page for each player**
+63. R64 **Improve Quick tweak - say what 1x means on a card**
+64. R65 **Motorbikes on community maps - a quick tweak adds the 1.30 bikes to a mission that lacks them, with positions from its car spawns**
+65. R66 **Download mods without installing them - `zsm mods download <id>...` (and a Launcher list file) fetches Workshop items into the workshop folder, leaving the mod list and server dir untouched**
+66. R67 **Load order reads every config in a PBO - `_scan_mod_pbos` takes CfgPatches and requiredAddons only from the first config.cpp/config.bin, so a mod with a second config in a subfolder (SSM Tactical belt) hides what that one requires**
+67. R68 **Text config class names skip forward declarations - `_extract_class_names_text` counts `class MilitaryBelt;` as a class the mod defines, unlike the binary reader**
 
 ## Not planned
 

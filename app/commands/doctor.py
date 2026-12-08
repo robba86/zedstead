@@ -1036,17 +1036,63 @@ def _check_mod_loot(config: DayzConfig) -> CheckResult | None:
         missing = missing_types(config)
     except Exception as e:  # noqa: BLE001 - one check must not sink the Doctor
         return MOD_LOOT_LABEL, False, f"Check failed: {e}"
-    if not missing:
+    budget, offers = _mod_loot_budget(config)
+    if budget:
+        # Over the loot budget (plans/96): mod loot crowds out vanilla loot.
+        return MOD_LOOT_LABEL, False, " ".join([budget, *offers])
+    if not missing and not offers:
         return MOD_LOOT_LABEL, True, "Every enabled mod's loot items have a types entry"
-    shown = "; ".join(f"{mod} ({len(names)})" for mod, names in list(missing.items())[:3])
-    if len(missing) > 3:
-        shown += f" (+{len(missing) - 3} more)"
+    parts = []
+    if missing:
+        shown = "; ".join(f"{mod} ({len(names)})" for mod, names in list(missing.items())[:3])
+        if len(missing) > 3:
+            shown += f" (+{len(missing) - 3} more)"
+        parts.append(
+            f"items with no types entry never spawn as loot: {shown}. If they should, "
+            "zsm mods xml-autoconfig <mod> writes them; an entry with nominal 0 marks one as not loot."
+        )
+    parts.extend(offers)
     # Info, not a warning: a trader-only or admin-only item has no types entry
     # on purpose, and a warning would raise a panel notice for it.
-    return MOD_LOOT_LABEL, True, (
-        f"Info: items with no types entry never spawn as loot: {shown}. If they should, "
-        "zsm mods xml-autoconfig <mod> writes them; an entry with nominal 0 marks one as not loot."
-    )
+    return MOD_LOOT_LABEL, True, "Info: " + " ".join(parts)
+
+
+def _mod_loot_budget(config: DayzConfig) -> tuple[str, list[str]]:
+    """The loot budget part of the Mod loot row (plans/96 Result 5): the
+    over-budget warning, or "", and the pending offers (a rebalance, Zedstead's
+    types for a mod). A map whose loot files cannot be read adds nothing:
+    the other rows report that."""
+    from app.ops import loot_budget
+    from app.ops.mod_autoconfig import library_offers
+
+    warning, offers = "", []
+    summary = {"over": [], "offer": ""}
+    try:
+        # The keys come from the Auto configure files, so without one there is nothing to sum.
+        if loot_budget.auto_file_ids(config.paths.custom_xml_dir):
+            summary = loot_budget.doctor_summary(config)
+    except Exception:  # noqa: BLE001 - one check must not sink the Doctor
+        pass
+    if summary["over"]:
+        shown = ", ".join(summary["over"][:3]) + (f" (+{len(summary['over']) - 3} more)" if len(summary["over"]) > 3 else "")
+        warning = (
+            f"Mods ask for more than the loot budget ({config.loot_budget_percent} %) in {shown}, "
+            "so they crowd out vanilla loot there. Review it on the Mods page (Loot balance) "
+            "or with zsm mods xml-rebalance --dry-run."
+        )
+    if summary["offer"]:
+        offers.append(summary["offer"])
+    try:
+        library = library_offers(config)
+    except Exception:  # noqa: BLE001
+        library = []
+    if library:
+        names = ", ".join(o["mod"] for o in library)
+        offers.append(
+            f"Zedstead has types for {names}: add them on the Mods page (Loot balance) "
+            f"or with zsm mods xml-library --add <id>."
+        )
+    return warning, offers
 
 
 def _get_local_ip() -> str:

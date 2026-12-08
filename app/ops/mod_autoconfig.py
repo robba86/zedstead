@@ -163,6 +163,7 @@ class AutoConfigPreview:
         return "+".join(parts)
 
     def to_dict(self) -> dict:
+        """The JSON shape the web and the CLI read."""
         return {
             "mod": self.mod,
             "file_id": self.file_id,
@@ -645,6 +646,7 @@ def _applied_ids(manual_dir: Path) -> set[str] | None:
 
 
 def _record_applied(manual_dir: Path, applied: set[str]) -> None:
+    """Store *ids* in library-applied.json, so an added or declined library file is offered once."""
     import json
 
     from app.shared.json_utils import atomic_write_text

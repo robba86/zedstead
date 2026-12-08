@@ -84,6 +84,7 @@ class Source:
 
 
 def _repo_sources() -> dict[str, Source]:
+    """The sources fetched from an author's repository: TraderPlus and ToxicZone."""
     from app.modmgr.recommended_mods import TOXICZONE, TRADERPLUS
 
     return {
@@ -103,6 +104,7 @@ def _repo_sources() -> dict[str, Source]:
 
 
 def _bundled_sources() -> dict[str, Source]:
+    """One source per library file Zedstead ships, keyed by the Workshop ID in its name."""
     try:
         paths = sorted(LIBRARY_DIR.glob("*.xml"))
     except OSError:

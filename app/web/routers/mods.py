@@ -806,6 +806,7 @@ async def autoconfig_apply(
     balance = _autoconfig_balance(config, name, body)
 
     async def _job_coro(job: Job) -> dict:
+        """Build the entries again, log the balance changes and write the file."""
         job.log_line(f"Building types entries for {name}...")
         try:
             preview = await asyncio.to_thread(
@@ -852,6 +853,7 @@ async def loot_balance_status(ticked: str = "", state: WebState = Depends(get_st
     manual_dir = config.paths.custom_xml_dir
 
     def _status() -> dict:
+        """The card's answer, built off the event loop."""
         offer = None
         problem = ""
         if loot_budget.auto_file_ids(manual_dir):
@@ -885,6 +887,7 @@ async def loot_balance_apply(body: LootRebalanceRequest, state: WebState = Depen
     config = state.config
 
     def _apply() -> dict:
+        """Build the rebalance with the ticks and write it."""
         result = loot_budget.rebalance_all(config, ticked=set(body.ticked))
         return loot_budget.apply_rebalance(config, result)
 
@@ -908,6 +911,7 @@ async def loot_balance_library(body: LibraryOfferRequest, state: WebState = Depe
     config = state.config
 
     def _answer() -> dict:
+        """Add or decline the offer, and put an added file into the mission."""
         if not body.accept:
             mod_autoconfig.decline_library_file(config, body.workshop_id)
             return {"declined": body.workshop_id}

@@ -163,6 +163,7 @@ class Demand:
         return self.vanilla + self.shipped + self.auto
 
     def add(self, kind: str, amount: float) -> None:
+        """Add *amount* to the share of owner kind *kind* (vanilla, shipped or auto)."""
         setattr(self, kind, getattr(self, kind) + amount)
 
 
@@ -320,6 +321,7 @@ class BalanceSettings:
         return cls(**{**values, "percent": int(values["percent"])})
 
     def to_dict(self) -> dict:
+        """The JSON shape the web and the CLI read."""
         return {
             "mode": self.mode, "percent": self.percent, "scope": self.scope,
             "questions": self.questions, "insight": self.insight,
@@ -363,6 +365,7 @@ class Change:
     reason: str
 
     def to_dict(self) -> dict:
+        """The JSON shape the web and the CLI read."""
         return {
             "file_id": self.file_id, "mod": self.mod, "name": self.name,
             "nominal_old": self.nominal[0], "nominal_new": self.nominal[1],
@@ -384,6 +387,7 @@ class KeyRow:
     budget: float
 
     def to_dict(self) -> dict:
+        """The JSON shape the web and the CLI read."""
         return {
             "key": list(self.key), "label": key_label(self.key), "capacity": self.capacity,
             "vanilla": round(self.vanilla), "shipped": round(self.shipped),
@@ -418,6 +422,7 @@ class BalanceResult:
         return self.settings.scope != "report_only" and bool(self.changes or self.vanilla_raise)
 
     def to_dict(self) -> dict:
+        """The JSON shape the web and the CLI read."""
         return {
             "settings": self.settings.to_dict(),
             "changes": [c.to_dict() for c in self.changes],
@@ -440,6 +445,7 @@ OVERLAP_NOTE = (
 
 
 def _int_child(el, tag: str) -> int:
+    """A whole-number child value of *el*, 0 when it is missing or not a number."""
     try:
         return int((el.findtext(tag) or "0").strip())
     except ValueError:
@@ -447,6 +453,7 @@ def _int_child(el, tag: str) -> int:
 
 
 def _set_child(el, tag: str, value: int) -> None:
+    """Set child *tag* of *el* to *value*, adding the child when it is missing."""
     import xml.etree.ElementTree as ET
 
     child = el.find(tag)
@@ -466,6 +473,7 @@ def _scaled(nominal: int, min_: int, factor: float) -> tuple[int, int]:
 
 
 def _render(root) -> str:
+    """A ``<types>`` root as the XML text a manual file holds."""
     import copy
     import xml.etree.ElementTree as ET
 
@@ -909,6 +917,7 @@ def override_for(mod_name: str, workshop_id: str = "", *, manual_dir: Path) -> d
 
 
 def _clean_weights(value) -> dict[str, float]:
+    """The ``sliders`` weights as ``{category: weight}``, each from 0 to 5. Raises `OverridesError` on anything else."""
     if not isinstance(value, dict):
         raise OverridesError("weights must map a category to a number.")
     out = {}
@@ -973,6 +982,7 @@ _VANILLA_NOTE = "Zedstead's loot balance: vanilla items raised (plans/96)"
 
 
 def _mission_name(config) -> str:
+    """The mission folder name a manual file is applied to, from serverDZ.cfg."""
     from app.modmgr.mods import get_current_mission
 
     mission = get_current_mission(config.server_cfg_path)
@@ -1116,6 +1126,48 @@ def offer_line(result: BalanceResult) -> str:
         f"{files or 1} Auto configure file{'s' if files != 1 else ''} would be rescaled. "
         "Review it on the Mods page (Loot balance) or with: zsm mods xml-rebalance --dry-run"
     )
+
+
+def doctor_summary(config) -> dict:
+    """What the Doctor's Mod loot row adds (plans/96 Result 5): ``over``, the
+    keys where the mods together ask for more than the budget, and
+    ``offer``, the pending rebalance as one sentence, or "".
+
+    ``over`` counts every mod entry the mission loads, with each Auto
+    configure file as stored (edited ones included, which a rebalance leaves
+    alone). It lists a key when shipped XML alone uses the budget, when an
+    author's values stay over it, or, in ``shared_budget`` mode, when every
+    mod together asks for more. A key with no loot point is left out: what
+    spawns there comes from elsewhere (dynamic events), so it has no budget
+    to break. Raises `ValueError` when the map's loot files are unusable.
+    """
+    import xml.etree.ElementTree as ET
+
+    from app.xml import xml_manual
+    from app.xml.xml_utils import get_mission_dir
+
+    result = rebalance_all(config)
+    over = {row["label"] for row in result.shipped_over}
+    over |= {key_label(tuple(o["key"])) for o in result.over_budget if o.get("key")}
+    if result.settings.mode == "shared_budget":
+        mission_dir = get_mission_dir(config)
+        index = loot_map.index_for(mission_dir)
+        manual_dir = config.paths.custom_xml_dir
+        auto_ids = auto_file_ids(manual_dir)
+        extra: list = []
+        for file_id in sorted(auto_ids):
+            try:
+                text = xml_manual.file_content_path(file_id, manual_dir=manual_dir).read_text(encoding="utf-8")
+                extra += entries_from_xml(text, mission_dir, f"@user:{file_id}")
+            except (OSError, UnicodeDecodeError, ET.ParseError):
+                continue
+        share = result.settings.percent / 100.0
+        needs = demand(index, extra, auto_ids)
+        caps = capacity(index, {k for k, d in needs.items() if d.shipped + d.auto > 0})
+        over |= {key_label(k) for k, cap in caps.items()
+                 if cap and needs[k].shipped + needs[k].auto > share * cap + 0.5}
+    pending = bool(result.changes or result.vanilla_raise)
+    return {"over": sorted(over), "offer": offer_line(result) if pending else "", "edited": result.edited}
 
 
 def after_mod_change(config, *, log=None, unattended: bool = False) -> dict | None:

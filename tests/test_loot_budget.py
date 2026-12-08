@@ -479,6 +479,39 @@ def test_an_undone_rebalance_keeps_an_edited_file_edited(big, monkeypatch):
     assert lb.rebalance_all(config).edited == ["auto-b"]
 
 
+def test_doctor_summary_names_an_edited_file_over_the_budget(big, monkeypatch):
+    """An edited file keeps its values, so its key stays over the budget and
+    the Doctor warns. A file Zedstead wrote is offered a rebalance instead."""
+    config = _config_on(big, monkeypatch)
+    _write_auto(config, "auto-b", GUN.format(n="B_Gun"), edited=True)
+    summary = lb.doctor_summary(config)
+    assert summary["over"] == ["Military / weapons"] and summary["offer"] == ""
+    _write_auto(config, "auto-a", GUN.format(n="A_Gun"))
+    summary = lb.doctor_summary(config)
+    assert "would be rescaled" in summary["offer"]
+
+
+def test_the_doctor_row_warns_over_the_budget_and_lists_offers(monkeypatch):
+    from app.commands import doctor
+    from app.modmgr import modlist
+    from app.ops import mod_autoconfig
+    from app.shared.config import DayzConfig
+
+    config = DayzConfig()
+    monkeypatch.setattr(modlist, "installed", lambda config: ["@Fox"])
+    monkeypatch.setattr(mod_autoconfig, "missing_types", lambda config: {})
+    monkeypatch.setattr(lb, "auto_file_ids", lambda manual_dir: {"auto-fox"})
+    monkeypatch.setattr(mod_autoconfig, "library_offers", lambda config: [{"mod": "@Wolf", "workshop_id": "1"}])
+    monkeypatch.setattr(lb, "doctor_summary", lambda config: {"over": ["Military / weapons"], "offer": "Loot balance: x."})
+    label, ok, detail = doctor._check_mod_loot(config)
+    assert (label, ok) == ("Mod loot", False)
+    assert "more than the loot budget (25 %) in Military / weapons" in detail
+    assert "Loot balance: x." in detail and "Zedstead has types for @Wolf" in detail
+    monkeypatch.setattr(lb, "doctor_summary", lambda config: {"over": [], "offer": ""})
+    label, ok, detail = doctor._check_mod_loot(config)
+    assert ok and detail.startswith("Info: Zedstead has types for @Wolf")
+
+
 def test_a_file_written_before_the_hash_counts_as_edited():
     assert lb.is_edited({}, "<types/>")
     assert not lb.is_edited({"written_sha256": lb.content_hash("<types/>")}, "<types/>")

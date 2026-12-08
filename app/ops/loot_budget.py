@@ -803,3 +803,108 @@ def rebalance_all(config, *, ticked=(), settings: BalanceSettings | None = None)
     result = balance(files, index, settings, mission_dir=mission_dir, auto_files=auto_ids)
     result.edited = edited
     return result
+
+
+# ── Per-mod overrides ────────────────────────────────────────────────────
+#
+# `OVERRIDES_FILE` beside files.json: ``{mod value: {setting: value}}``, the
+# mod value spelled as files.json spells it (a dir name or a Workshop ID,
+# `xml_manual.mod_matches`, `resolve_mod_value`). A setting key is a
+# `BalanceSettings` field. The file is the admin's to edit too, so a reader
+# takes an unreadable one as empty and a writer refuses (`OverridesError`).
+
+OVERRIDES_FILE = "loot-overrides.json"
+_OVERRIDE_CHOICES = {
+    "mode": MODES, "percent": PERCENTS, "scope": SCOPES, "questions": QUESTIONS,
+    "insight": INSIGHTS, "author_values": AUTHOR_VALUES,
+}
+#: Override values that are not one of a setting's choices: the answers.
+_OVERRIDE_FREE = {"rarity": tuple(RARITY_WEIGHTS), "weights": None}
+
+
+class OverridesError(ValueError):
+    """The overrides file cannot be changed; the message says why (a 400)."""
+
+
+def _read_overrides(manual_dir: Path) -> tuple[dict, str]:
+    """``(overrides, problem)``: problem is "" or why the file is unreadable."""
+    from app.shared.json_utils import load_json
+
+    path = manual_dir / OVERRIDES_FILE
+    if not path.exists():
+        return {}, ""
+    try:
+        data = load_json(path)
+    except (OSError, ValueError) as e:
+        return {}, f"{OVERRIDES_FILE} cannot be read ({e})"
+    if not isinstance(data, dict):
+        return {}, f"{OVERRIDES_FILE} is not a JSON object"
+    return {str(k): v for k, v in data.items() if isinstance(v, dict)}, ""
+
+
+def load_overrides(*, manual_dir: Path) -> dict[str, dict]:
+    """Every mod's override; an unreadable file reads as none."""
+    return _read_overrides(manual_dir)[0]
+
+
+def override_for(mod_name: str, workshop_id: str = "", *, manual_dir: Path) -> dict:
+    """The override stored for *mod_name* (by dir name or *workshop_id*), or {}."""
+    from app.xml.xml_manual import mod_matches
+
+    for key, values in load_overrides(manual_dir=manual_dir).items():
+        if mod_matches(key, mod_name) or (workshop_id and key.strip() == workshop_id):
+            return dict(values)
+    return {}
+
+
+def _clean_weights(value) -> dict[str, float]:
+    if not isinstance(value, dict):
+        raise OverridesError("weights must map a category to a number.")
+    out = {}
+    for category, weight in value.items():
+        try:
+            number = float(weight)
+        except (TypeError, ValueError):
+            raise OverridesError(f"The weight of {category!r} is not a number.") from None
+        if not 0 <= number <= 5:
+            raise OverridesError(f"The weight of {category!r} must be from 0 to 5.")
+        out[str(category)] = number
+    return out
+
+
+def set_override(mod_value: str, values: dict | None, *, manual_dir: Path) -> dict:
+    """Store *values* as *mod_value*'s override, or remove it when *values* is
+    empty. Returns the stored override. Raises `OverridesError` for an unknown
+    setting or value, and when the file is there and unreadable."""
+    import json
+
+    from app.shared.json_utils import atomic_write_text
+
+    mod_value = (mod_value or "").strip()
+    if not mod_value:
+        raise OverridesError("Name the mod the override is for.")
+    data, problem = _read_overrides(manual_dir)
+    if problem:
+        raise OverridesError(f"{problem}, so nothing is saved: saving would replace it.")
+    clean: dict = {}
+    for key, value in (values or {}).items():
+        if key in _OVERRIDE_CHOICES:
+            if str(value) not in _OVERRIDE_CHOICES[key]:
+                raise OverridesError(f"{key} must be one of {', '.join(_OVERRIDE_CHOICES[key])}.")
+            clean[key] = str(value)
+        elif key == "rarity":
+            if value not in _OVERRIDE_FREE["rarity"]:
+                raise OverridesError(f"rarity must be one of {', '.join(RARITY_WEIGHTS)}.")
+            clean[key] = value
+        elif key == "weights":
+            clean[key] = _clean_weights(value)
+        else:
+            raise OverridesError(f"Unknown override: {key}.")
+    stale = [k for k in data if k.strip().lstrip("@").lower() == mod_value.lstrip("@").lower()]
+    for k in stale:
+        data.pop(k)
+    if clean:
+        data[mod_value] = clean
+    manual_dir.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(manual_dir / OVERRIDES_FILE, json.dumps(data, indent=2, sort_keys=True))
+    return clean

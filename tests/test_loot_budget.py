@@ -464,3 +464,45 @@ def test_rebalance_starts_from_the_base_values(big, monkeypatch):
 def test_a_file_written_before_the_hash_counts_as_edited():
     assert lb.is_edited({}, "<types/>")
     assert not lb.is_edited({"written_sha256": lb.content_hash("<types/>")}, "<types/>")
+
+
+# ── Overrides (step 3) ───────────────────────────────────────────────────
+
+
+def test_an_override_is_stored_per_mod_and_read_by_name_or_id(tmp_path):
+    manual = tmp_path / "manual"
+    assert lb.set_override("@Fox", {"percent": "40", "rarity": "rare"}, manual_dir=manual) == {
+        "percent": "40", "rarity": "rare"}
+    assert lb.override_for("@fox", manual_dir=manual)["percent"] == "40"
+    lb.set_override("123456", {"mode": "per_mod"}, manual_dir=manual)
+    assert lb.override_for("@Other", "123456", manual_dir=manual) == {"mode": "per_mod"}
+    lb.set_override("Fox", {}, manual_dir=manual)
+    assert lb.override_for("@Fox", manual_dir=manual) == {}
+
+
+@pytest.mark.parametrize("values", [{"percent": "30"}, {"colour": "red"}, {"weights": {"weapons": "x"}},
+                                    {"weights": {"weapons": 9}}, {"rarity": "legendary"}])
+def test_a_bad_override_is_refused(tmp_path, values):
+    with pytest.raises(lb.OverridesError):
+        lb.set_override("@Fox", values, manual_dir=tmp_path)
+
+
+def test_an_unreadable_overrides_file_reads_empty_and_refuses_a_write(tmp_path):
+    (tmp_path / lb.OVERRIDES_FILE).write_text("{broken")
+    assert lb.load_overrides(manual_dir=tmp_path) == {}
+    with pytest.raises(lb.OverridesError, match="nothing is saved"):
+        lb.set_override("@Fox", {"percent": "15"}, manual_dir=tmp_path)
+    assert (tmp_path / lb.OVERRIDES_FILE).read_text() == "{broken"
+
+
+def test_the_instance_settings_have_registry_entries_and_defaults():
+    from app.shared.config import DayzConfig
+    from app.shared.settings_registry import _BY_KEY
+
+    config = DayzConfig()
+    for key in ("loot_balance_mode", "loot_budget_percent", "loot_balance_scope", "loot_questions",
+                "loot_insight", "loot_author_values"):
+        setting = _BY_KEY[key]
+        assert setting.section == "Mod loot balance" and not setting.editor
+        assert getattr(config, key) in setting.choices
+    assert lb.BalanceSettings.from_config(config) == lb.BalanceSettings()

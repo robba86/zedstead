@@ -218,6 +218,16 @@ class DayzConfig:
     # systemd until the unit is regenerated.
     service_restart_policy: str = "always"
     service_restart_seconds: int = 30
+    # Mod loot balance (plans/96): Auto configure's loot budget. The values
+    # and their meaning are in settings_registry; app/ops/loot_budget.py reads
+    # them through BalanceSettings.from_config. The percent is a str because
+    # the registry's choices exist for "str" only.
+    loot_balance_mode: str = "shared_budget"
+    loot_budget_percent: str = "25"
+    loot_balance_scope: str = "mod_only"
+    loot_questions: str = "automatic"
+    loot_insight: str = "preview"
+    loot_author_values: str = "keep_and_warn"
     # Names or UIDs to flag wherever they appear in the player stats (TODO
     # D3). Both kinds, because an admin adds whichever they have to hand: a
     # UID off a ban, a name off a chat log.

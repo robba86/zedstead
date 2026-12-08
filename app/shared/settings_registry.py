@@ -603,6 +603,92 @@ _REGISTRY: list[_Setting] = [
     _Setting("discord_hook_chat",            "Discord", "bool", "Mirror in-game chat to Discord."),
     _Setting("discord_hook_status",          "Discord", "bool", "Maintain a live server-status message."),
 
+    # --- Mod loot balance (plans/96) ----------------------------------------
+    # Auto configure's loot budget. Zedstead's own behaviour, so no editor: the
+    # Settings page renders these from here. app/ops/loot_budget.py reads them
+    # through BalanceSettings.from_config, with a mod's override on top.
+    _Setting(
+        "loot_balance_mode", "Mod loot balance", "str",
+        "How Auto configure keeps a mod's loot from crowding out vanilla loot. "
+        "'shared_budget': all mods together get at most the budget below of "
+        "the loot points per usage and category. 'per_mod': each mod gets at "
+        "most the budget. 'vanilla_density': each mod item gets the nominal of "
+        "the vanilla item it copies, with no cap.",
+        choices=("shared_budget", "per_mod", "vanilla_density"),
+        choice_help={
+            "shared_budget": "All mods together share the budget. The default.",
+            "per_mod": "Each mod gets the whole budget for itself.",
+            "vanilla_density": "Copy the vanilla item's nominal, no cap.",
+        },
+        label="Balance mode",
+    ),
+    _Setting(
+        "loot_budget_percent", "Mod loot balance", "str",
+        "The budget: the share of a usage and category's loot points that "
+        "mod items may ask for, in percent (15, 25 or 40).",
+        choices=("15", "25", "40"),
+        choice_help={
+            "15": "Mostly vanilla loot.",
+            "25": "One item in four from mods at most. The default.",
+            "40": "Mods take a large share.",
+        },
+        label="Budget (percent)",
+    ),
+    _Setting(
+        "loot_balance_scope", "Mod loot balance", "str",
+        "What the balance may change. 'mod_only': only the nominal and min in "
+        "the mod's Auto configure file. 'raise_vanilla': the mod keeps its "
+        "values and vanilla items are raised in a separate manual file, "
+        "balance-vanilla, never in db/types.xml. 'report_only': show the "
+        "suggested values and write nothing.",
+        choices=("mod_only", "raise_vanilla", "report_only"),
+        choice_help={
+            "mod_only": "Scale the mod's own file. The default.",
+            "raise_vanilla": "Raise vanilla items in the manual file balance-vanilla.",
+            "report_only": "Show the suggested values, write nothing.",
+        },
+        label="What it may change",
+    ),
+    _Setting(
+        "loot_questions", "Mod loot balance", "str",
+        "What Auto configure asks. 'automatic': nothing. 'one_question': how "
+        "common the mod's loot is (common, uncommon or rare). 'sliders': one "
+        "weight per category.",
+        choices=("automatic", "one_question", "sliders"),
+        choice_help={
+            "automatic": "No questions. The default.",
+            "one_question": "Common, uncommon or rare, one answer for the mod.",
+            "sliders": "One slider per category.",
+        },
+        label="Questions",
+    ),
+    _Setting(
+        "loot_insight", "Mod loot balance", "str",
+        "When a balance is written. 'preview': nothing until you see the list "
+        "of changes and press OK. 'apply_and_notify': at once, with the list "
+        "and an Undo button. 'ask_each_run': both buttons each time. An "
+        "unattended run (zsm run, a scheduled restart) only reports an offer.",
+        choices=("preview", "apply_and_notify", "ask_each_run"),
+        choice_help={
+            "preview": "Show the changes first, write on OK. The default.",
+            "apply_and_notify": "Write at once, then show what changed with Undo.",
+            "ask_each_run": "Offer both each time.",
+        },
+        label="Insight",
+    ),
+    _Setting(
+        "loot_author_values", "Mod loot balance", "str",
+        "Types an author pasted into the Workshop description that go over "
+        "the budget. 'keep_and_warn': keep the author's values and list them. "
+        "'scale': scale them like the rest and list the old and new values.",
+        choices=("keep_and_warn", "scale"),
+        choice_help={
+            "keep_and_warn": "Keep the author's values and warn. The default.",
+            "scale": "Scale them like the rest.",
+        },
+        label="Author's values",
+    ),
+
     # --- zedstead.com (TODO F7, plans/57) ---------------------------------------
     # Every field that is sent is named in its switch's description, and
     # `zsm listing status` prints the exact JSON. site_install_id and

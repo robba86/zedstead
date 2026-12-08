@@ -148,58 +148,60 @@ def _int_text(elem: ET.Element | None, default: int) -> int:
     return default
 
 
+def entry_from_element(elem: ET.Element, path: Path = Path()) -> TypeEntry:
+    """The `TypeEntry` of one ``<type>`` element, read from *path*."""
+    name = elem.get("name", "")
+
+    nominal_el = elem.find("nominal")
+    min_el = elem.find("min")
+    lifetime_el = elem.find("lifetime")
+    restock_el = elem.find("restock")
+    quantmin_el = elem.find("quantmin")
+    quantmax_el = elem.find("quantmax")
+    cost_el = elem.find("cost")
+    category_el = elem.find("category")
+    tag_el = elem.find("tag")
+    flags_el = elem.find("flags")
+
+    # Extract flags
+    flags: dict[str, int] = {}
+    if flags_el is not None:
+        for flag_name in FLAG_NAMES:
+            val = flags_el.get(flag_name)
+            if val is not None:
+                try:
+                    flags[flag_name] = int(val)
+                except ValueError:
+                    flags[flag_name] = 0
+
+    # Extract usage and value elements
+    usages = [u.get("name", "") for u in elem.findall("usage") if u.get("name")]
+    values = [v.get("name", "") for v in elem.findall("value") if v.get("name")]
+
+    return TypeEntry(
+        name=name,
+        nominal=_int_text(nominal_el, 0),
+        min=_int_text(min_el, 0),
+        lifetime=_int_text(lifetime_el, 0),
+        restock=_int_text(restock_el, 0),
+        quantmin=_int_text(quantmin_el, -1),
+        quantmax=_int_text(quantmax_el, -1),
+        cost=_int_text(cost_el, 100),
+        category=category_el.get("name", "") if category_el is not None else "",
+        tag=tag_el.get("name", "") if tag_el is not None else "",
+        flags=flags,
+        usages=usages,
+        values=values,
+        source_file=path,
+        element=elem,
+    )
+
+
 def parse_types_file(path: Path, *, preserve_comments: bool = False) -> TypesFile:
     """Parse one file, extract TypeEntry for each <type>."""
     tree = load_xml(path, preserve_comments=preserve_comments)
     root = tree.getroot()
-    entries: list[TypeEntry] = []
-
-    for elem in root.findall("type"):
-        name = elem.get("name", "")
-
-        nominal_el = elem.find("nominal")
-        min_el = elem.find("min")
-        lifetime_el = elem.find("lifetime")
-        restock_el = elem.find("restock")
-        quantmin_el = elem.find("quantmin")
-        quantmax_el = elem.find("quantmax")
-        cost_el = elem.find("cost")
-        category_el = elem.find("category")
-        tag_el = elem.find("tag")
-        flags_el = elem.find("flags")
-
-        # Extract flags
-        flags: dict[str, int] = {}
-        if flags_el is not None:
-            for flag_name in FLAG_NAMES:
-                val = flags_el.get(flag_name)
-                if val is not None:
-                    try:
-                        flags[flag_name] = int(val)
-                    except ValueError:
-                        flags[flag_name] = 0
-
-        # Extract usage and value elements
-        usages = [u.get("name", "") for u in elem.findall("usage") if u.get("name")]
-        values = [v.get("name", "") for v in elem.findall("value") if v.get("name")]
-
-        entries.append(TypeEntry(
-            name=name,
-            nominal=_int_text(nominal_el, 0),
-            min=_int_text(min_el, 0),
-            lifetime=_int_text(lifetime_el, 0),
-            restock=_int_text(restock_el, 0),
-            quantmin=_int_text(quantmin_el, -1),
-            quantmax=_int_text(quantmax_el, -1),
-            cost=_int_text(cost_el, 100),
-            category=category_el.get("name", "") if category_el is not None else "",
-            tag=tag_el.get("name", "") if tag_el is not None else "",
-            flags=flags,
-            usages=usages,
-            values=values,
-            source_file=path,
-            element=elem,
-        ))
+    entries = [entry_from_element(elem, path) for elem in root.findall("type")]
 
     return TypesFile(path=path, tree=tree, entries=entries)
 

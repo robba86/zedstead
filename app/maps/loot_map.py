@@ -61,19 +61,31 @@ class LootFileError(ValueError):
 
 @dataclass(frozen=True)
 class Container:
+    """One loot container of a building: what it takes and how many points it has.
+
+    ``lootmax`` caps the items it holds at once: the container's own attribute,
+    else the file's ``<default name="container" lootmax=…/>``, else None (no
+    cap but its points). Read by `app.ops.loot_budget`.
+    """
+
     name: str
     categories: frozenset[str]
     tags: frozenset[str]
     values: frozenset[str]
     points: int
+    lootmax: int | None = None
 
 
 @dataclass(frozen=True)
 class Group:
+    """One building kind of mapgroupproto.xml. ``lootmax`` caps the items the
+    whole building holds at once, read like `Container.lootmax`."""
+
     name: str
     usages: frozenset[str]
     values: frozenset[str]
     containers: tuple[Container, ...]
+    lootmax: int | None = None
 
 
 @dataclass(frozen=True)
@@ -130,6 +142,27 @@ def _flag_names(elem: ET.Element, tag: str) -> frozenset[str]:
     return frozenset(names)
 
 
+def _lootmax(elem: ET.Element, default: int | None) -> int | None:
+    """*elem*'s ``lootmax`` attribute as a whole number of 0 or more, else
+    *default*. A value that is not a number reads as the default."""
+    raw = (elem.get("lootmax") or "").strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    return value if value >= 0 else default
+
+
+def _proto_defaults(root: ET.Element) -> dict[str, int | None]:
+    """The ``lootmax`` of ``<defaults><default name="group"|"container">``."""
+    out: dict[str, int | None] = {"group": None, "container": None}
+    for d in root.iter("default"):
+        name = (d.get("name") or "").strip().lower()
+        if name in out:
+            out[name] = _lootmax(d, None)
+    return out
+
+
 def parse_proto(path: Path) -> dict[str, Group]:
     """Lower-cased group name -> `Group`, from a mapgroupproto.xml.
 
@@ -141,6 +174,7 @@ def parse_proto(path: Path) -> dict[str, Group]:
 
     _check_size(path, MAX_PROTO_BYTES)
     root = load_xml(path).getroot()
+    defaults = _proto_defaults(root)
     groups: dict[str, Group] = {}
     for count, g in enumerate(root.iter("group"), start=1):
         if count > MAX_GROUPS:
@@ -162,12 +196,14 @@ def parse_proto(path: Path) -> dict[str, Group]:
                 tags=_flag_names(c, "tag"),
                 values=_flag_names(c, "value"),
                 points=sum(1 for p in c if isinstance(p.tag, str) and p.tag == "point"),
+                lootmax=_lootmax(c, defaults["container"]),
             ))
         groups[name.lower()] = Group(
             name=name,
             usages=_flag_names(g, "usage"),
             values=_flag_names(g, "value"),
             containers=tuple(containers),
+            lootmax=_lootmax(g, defaults["group"]),
         )
     return groups
 
@@ -249,19 +285,34 @@ def resolve_types(mission_dir: Path) -> tuple[dict[str, TypeInfo], list[str]]:
             defined_by = before.defined_by if before else ()
             if owner not in defined_by:
                 defined_by = (*defined_by, owner)
-            types[key] = TypeInfo(
-                name=name,
-                owner=owner,
-                nominal=entry.nominal,
-                category=entry.category,
-                tag=entry.tag,
-                usages=_expand(entry.element, "usage", usage_groups),
-                values=_expand(entry.element, "value", value_groups),
-                crafted=entry.flags.get("crafted") == 1,
-                deloot=entry.flags.get("deloot") == 1,
-                defined_by=defined_by,
-            )
+            types[key] = type_info(entry, owner, usage_groups, value_groups, defined_by)
     return types, unreadable
+
+
+def type_info(
+    entry, owner: str, usage_groups: dict | None = None, value_groups: dict | None = None,
+    defined_by: tuple[str, ...] = (),
+) -> TypeInfo:
+    """The `TypeInfo` of one parsed ``types_xml.TypeEntry`` owned by *owner*,
+    with ``user=`` flag groups expanded from *usage_groups* and *value_groups*."""
+    return TypeInfo(
+        name=entry.name.strip(),
+        owner=owner,
+        nominal=entry.nominal,
+        category=entry.category,
+        tag=entry.tag,
+        usages=_expand(entry.element, "usage", usage_groups or {}),
+        values=_expand(entry.element, "value", value_groups or {}),
+        crafted=entry.flags.get("crafted") == 1,
+        deloot=entry.flags.get("deloot") == 1,
+        defined_by=defined_by or (owner,),
+    )
+
+
+def user_groups(mission_dir: Path) -> tuple[dict, dict]:
+    """``(usage groups, value groups)`` of cfglimitsdefinitionuser.xml, ``({}, {})``
+    when it is missing or unreadable."""
+    return _user_groups(mission_dir, [])
 
 
 def build_index(mission_dir: Path) -> LootIndex:
@@ -417,6 +468,7 @@ def groups_for(item: TypeInfo, index: LootIndex) -> list[str]:
 
 
 def _never_placed(item: TypeInfo) -> str | None:
+    """Why the CE never places *item* as loot, or None when it does."""
     if item.nominal <= 0:
         return "nominal 0"
     if item.crafted:

@@ -772,7 +772,24 @@ async def autoconfig_preview(
         )
     except mod_autoconfig.AutoConfigError as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
-    return preview.to_dict()
+    return {**preview.to_dict(), **_balance_controls(config, name)}
+
+
+def _balance_controls(config, name: str) -> dict:
+    """What the dialog's override controls need (plans/96 Result 2): the six
+    settings from the registry, the instance's values and the mod's stored
+    override."""
+    from app.modmgr import modlist
+    from app.ops import loot_budget
+
+    manual_dir = config.paths.custom_xml_dir
+    mod_id = modlist.workshop_ids(config).get(name, "")
+    return {
+        "balance_fields": loot_budget.setting_fields(),
+        "instance_settings": loot_budget.BalanceSettings.from_config(config).to_dict(),
+        "stored_override": loot_budget.override_for(name, mod_id, manual_dir=manual_dir),
+        "rarity_weights": loot_budget.RARITY_WEIGHTS,
+    }
 
 
 @router.post("/{name}/xml/auto-config")
@@ -824,10 +841,11 @@ async def autoconfig_apply(
 
 
 @router.get("/loot-balance")
-async def loot_balance_status(state: WebState = Depends(get_state)) -> dict:
+async def loot_balance_status(ticked: str = "", state: WebState = Depends(get_state)) -> dict:
     """The pending rebalance (``offer``, None when nothing would change), the
     offers of Zedstead's types (``library``) and the last write that can be
-    undone (``undo``)."""
+    undone (``undo``). *ticked* (comma-separated file ids) previews the edited
+    files the admin ticked, as the Apply with the same ticks writes them."""
     from app.ops import loot_budget, mod_autoconfig
 
     config = state.config
@@ -838,7 +856,7 @@ async def loot_balance_status(state: WebState = Depends(get_state)) -> dict:
         problem = ""
         if loot_budget.auto_file_ids(manual_dir):
             try:
-                result = loot_budget.rebalance_all(config)
+                result = loot_budget.rebalance_all(config, ticked={t for t in ticked.split(",") if t})
                 if result.changes or result.vanilla_raise or result.edited or result.shipped_over:
                     offer = result.to_dict()
             except ValueError as e:

@@ -238,6 +238,9 @@ def test_web_preview_and_job(app_and_config, sample_config, mission, monkeypatch
         assert resp.status_code == 200
         body = resp.json()
         assert body["source"] == "pbo" and body["count"] == 3 and "InventedRifle" in body["xml"]
+        # The dialog's override controls come from the settings registry.
+        assert [f["key"] for f in body["balance_fields"]] == ["mode", "percent", "scope", "questions", "insight", "author_values"]
+        assert body["instance_settings"]["percent"] == 25 and body["stored_override"] == {}
 
         resp = client.post(f"/api/mods/{MOD}/xml/auto-config")
         assert resp.status_code == 200

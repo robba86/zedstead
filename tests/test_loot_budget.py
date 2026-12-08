@@ -461,6 +461,24 @@ def test_rebalance_starts_from_the_base_values(big, monkeypatch):
     assert again.changes == []  # already at its balanced values
 
 
+def test_an_undone_rebalance_keeps_an_edited_file_edited(big, monkeypatch):
+    """Undo puts back the admin's edit and its recorded hash, so the next
+    rebalance still leaves the file alone until it is ticked."""
+    from app.xml import xml_manual
+
+    config = _config_on(big, monkeypatch)
+    monkeypatch.setattr(xml_manual, "apply_manual_file", lambda *a, **k: True)
+    monkeypatch.setattr(lb, "_mission_name", lambda config: "dayzOffline.chernarusplus")
+    _write_auto(config, "auto-b", GUN.format(n="B_Gun"), edited=True)
+    out = lb.apply_rebalance(config, lb.rebalance_all(config, ticked={"auto-b"}))
+    assert out["written"] == ["auto-b"]
+    assert lb.rebalance_all(config).edited == []  # Zedstead's own write now
+    assert lb.undo_last(config) == ["auto-b"]
+    manual = config.paths.custom_xml_dir
+    assert "150" in xml_manual.file_content_path("auto-b", manual_dir=manual).read_text()
+    assert lb.rebalance_all(config).edited == ["auto-b"]
+
+
 def test_a_file_written_before_the_hash_counts_as_edited():
     assert lb.is_edited({}, "<types/>")
     assert not lb.is_edited({"written_sha256": lb.content_hash("<types/>")}, "<types/>")
@@ -506,3 +524,13 @@ def test_the_instance_settings_have_registry_entries_and_defaults():
         assert setting.section == "Mod loot balance" and not setting.editor
         assert getattr(config, key) in setting.choices
     assert lb.BalanceSettings.from_config(config) == lb.BalanceSettings()
+
+
+def test_setting_fields_match_the_balance_choices():
+    """The dialog's pickers offer exactly what `BalanceSettings` accepts."""
+    allowed = {"mode": lb.MODES, "percent": lb.PERCENTS, "scope": lb.SCOPES,
+               "questions": lb.QUESTIONS, "insight": lb.INSIGHTS,
+               "author_values": lb.AUTHOR_VALUES}
+    fields = lb.setting_fields()
+    assert {f["key"]: tuple(f["choices"]) for f in fields} == allowed
+    assert all(f["label"] and f["help"] and set(f["choice_help"]) == set(f["choices"]) for f in fields)

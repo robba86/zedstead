@@ -264,6 +264,28 @@ AUTHOR_VALUES = ("keep_and_warn", "scale")
 RARITY_WEIGHTS = {"common": 1.0, "uncommon": 0.5, "rare": 0.2}
 
 
+#: Each balance setting's `DayzConfig` field (settings_registry, "Mod loot balance").
+SETTING_FIELDS = {
+    "mode": "loot_balance_mode", "percent": "loot_budget_percent", "scope": "loot_balance_scope",
+    "questions": "loot_questions", "insight": "loot_insight", "author_values": "loot_author_values",
+}
+
+
+def setting_fields() -> list[dict]:
+    """The six settings as the Auto configure dialog's override pickers show
+    them, from the settings registry: {key, label, help, choices, choice_help}."""
+    from app.shared.settings_registry import _BY_KEY
+
+    out = []
+    for key, field_name in SETTING_FIELDS.items():
+        s = _BY_KEY[field_name]
+        out.append({
+            "key": key, "label": s.label or field_name, "help": s.description,
+            "choices": list(s.choices or ()), "choice_help": dict(s.choice_help or {}),
+        })
+    return out
+
+
 @dataclass(frozen=True)
 class BalanceSettings:
     """Decisions 2 to 7 of plans/96 for one balance: the instance's values
@@ -282,12 +304,8 @@ class BalanceSettings:
         that value is one of the setting's choices. An unknown value keeps the
         instance's, so a hand-edited overrides file cannot break a preview."""
         values = {
-            "mode": getattr(config, "loot_balance_mode", cls.mode),
-            "percent": getattr(config, "loot_budget_percent", str(cls.percent)),
-            "scope": getattr(config, "loot_balance_scope", cls.scope),
-            "questions": getattr(config, "loot_questions", cls.questions),
-            "insight": getattr(config, "loot_insight", cls.insight),
-            "author_values": getattr(config, "loot_author_values", cls.author_values),
+            key: getattr(config, field_name, str(getattr(cls, key)))
+            for key, field_name in SETTING_FIELDS.items()
         }
         choices = {
             "mode": MODES, "percent": PERCENTS, "scope": SCOPES, "questions": QUESTIONS,
@@ -963,13 +981,18 @@ def _mission_name(config) -> str:
     return mission
 
 
-def write_auto_file(config, file_id: str, xml: str, *, mission: str) -> bool:
+def write_auto_file(config, file_id: str, xml: str, *, mission: str, written_sha256: str | None = None) -> bool:
     """Rewrite an existing Auto configure file with *xml*, record the hash
-    Zedstead wrote, and put it into the mission. Returns whether it applied."""
+    Zedstead wrote, and put it into the mission. Returns whether it applied.
+
+    *written_sha256* replaces the recorded hash: an undo puts back the hash
+    the file had, so an edit of the admin's it restores still counts as
+    edited (decision 10)."""
     from app.xml import xml_manual
 
     manual_dir = config.paths.custom_xml_dir
-    xml_manual.update_file(file_id, manual_dir=manual_dir, content=xml, written_sha256=content_hash(xml))
+    written = content_hash(xml) if written_sha256 is None else written_sha256
+    xml_manual.update_file(file_id, manual_dir=manual_dir, content=xml, written_sha256=written)
     return xml_manual.apply_manual_file(config.server_dir_path, mission, file_id, manual_dir=manual_dir)
 
 
@@ -1000,16 +1023,23 @@ def _current_content(file_id: str, manual_dir: Path) -> str | None:
 
 def record_undo(manual_dir: Path, before: dict[str, str | None], summary: str) -> None:
     """Keep *before* (``{file_id: earlier content, or None for a new file}``)
-    as the one undo `undo_last` restores."""
+    as the one undo `undo_last` restores, with each file's recorded
+    ``written_sha256`` (``hashes``), which the undo puts back as well."""
     import json
     import time
 
     from app.shared.json_utils import atomic_write_text
+    from app.xml import xml_manual
 
+    hashes = {}
+    for file_id, content in before.items():
+        row = xml_manual.get_file(file_id, manual_dir=manual_dir) if content is not None else None
+        if row is not None:
+            hashes[file_id] = str(row.get("written_sha256", ""))
     manual_dir.mkdir(parents=True, exist_ok=True)
     atomic_write_text(
         manual_dir / UNDO_FILE,
-        json.dumps({"at": int(time.time()), "summary": summary, "files": before}, indent=2),
+        json.dumps({"at": int(time.time()), "summary": summary, "files": before, "hashes": hashes}, indent=2),
     )
 
 
@@ -1047,7 +1077,9 @@ def undo_last(config) -> list[str]:
             if file_id == VANILLA_FILE_ID:
                 write_vanilla_file(config, content, mission=mission)
             else:
-                write_auto_file(config, file_id, content, mission=mission)
+                hashes = undo.get("hashes") if isinstance(undo.get("hashes"), dict) else {}
+                write_auto_file(config, file_id, content, mission=mission,
+                                written_sha256=hashes.get(file_id))
             done.append(file_id)
     (manual_dir / UNDO_FILE).unlink(missing_ok=True)
     return done

@@ -2718,6 +2718,34 @@ body.sidebar-collapsed .nav-edit-toggle {
   max-height: 45vh;
 }
 
+/* The mod loot balance (LootBalance.jsx): the capacity table, the change list
+   and the offers, spaced like the rest of a card. Colours come from the
+   banner and PanelNote parts, never from here. */
+.loot-balance,
+.loot-balance-offer,
+.loot-balance-overrides {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.loot-balance-overrides > summary {
+  font-weight: 600;
+}
+
+.loot-balance-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px 16px;
+}
+
+.loot-balance-tick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .map-switch-section {
   margin-bottom: 14px;
 }

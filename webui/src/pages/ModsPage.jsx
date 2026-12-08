@@ -62,6 +62,7 @@ import Tabs from '../components/Tabs.jsx'
 import FoldCaret from '../components/FoldCaret.jsx'
 import CountBadge from '../components/CountBadge.jsx'
 import CodeArea from '../components/CodeArea.jsx'
+import LootBalanceCard, { BalanceDetails, BalanceNotice, BalanceOverrides } from './LootBalance.jsx'
 
 // The Auto configure dialog's three switches (mod_autoconfig.AutoConfigOptions),
 // all on by default: what each does to the entries built from the PBO.
@@ -701,6 +702,11 @@ export default function ModsPage() {
   const [uninstallLabel, setUninstallLabel] = useState(null)
   // Auto configure's preview (`POST …/xml/auto-config/preview`); null = closed.
   const [autoConfig, setAutoConfig] = useState(null)
+  // The loot balance part of the preview's request (plans/96): the override,
+  // the answers and whether to store the override. Reset for each mod.
+  const [balanceRequest, setBalanceRequest] = useState({})
+  // What a balance written at once changed, for BalanceNotice; null = closed.
+  const [balanceNotice, setBalanceNotice] = useState(null)
   const navigate = useNavigate()
 
   // Install options (shared by every install tab). The TraderPlus-config and
@@ -1059,29 +1065,49 @@ export default function ModsPage() {
   // file opens in the Types form on Custom config, where the user changes the
   // suggested values.
   // `options` are the dialog's switches; a switch builds the preview again.
-  async function previewAutoConfig(mod, options = AUTO_CONFIG_DEFAULTS) {
+  // `request` is the loot balance part (BalanceOverrides). From the row menu
+  // (`fromMenu`), the insight setting `apply_and_notify` applies at once and
+  // shows what changed with Undo instead of the dialog (plans/96 decision 6).
+  async function previewAutoConfig(mod, options = AUTO_CONFIG_DEFAULTS, request = {}, fromMenu = false) {
     try {
-      setAutoConfig(await api.post(`/api/mods/${encodeURIComponent(mod)}/xml/auto-config/preview`, options))
+      const preview = await api.post(`/api/mods/${encodeURIComponent(mod)}/xml/auto-config/preview`, { ...options, ...request })
+      const next = { ...request, save_override: false }
+      setBalanceRequest(next)
+      if (fromMenu && preview.count && preview.balance?.settings?.insight === 'apply_and_notify') {
+        applyAutoConfig(preview, next)
+        return
+      }
+      setAutoConfig(preview)
     } catch (err) {
       pushToast(err.message || 'Auto configure failed', 'error')
     }
   }
 
-  async function applyAutoConfig() {
-    const mod = autoConfig?.mod
-    const fileId = autoConfig?.file_id
-    const options = autoConfig?.options
+  async function applyAutoConfig(preview = autoConfig, request = balanceRequest) {
+    const mod = preview?.mod
+    const fileId = preview?.file_id
+    const options = preview?.options
+    const insight = preview?.balance?.settings?.insight
     setAutoConfig(null)
     if (!mod) return
     try {
       await startJob({
         endpoint: `/api/mods/${encodeURIComponent(mod)}/xml/auto-config`,
-        body: options,
+        body: { ...options, override: request.override, answers: request.answers },
         name: `Auto configure ${mod}`,
         kind: 'mods_xml_merge',
         onStatusChange: (status) => {
           if (status !== 'success') return
           loadXmlStatus()
+          if (insight === 'apply_and_notify' || insight === 'ask_each_run') {
+            setBalanceNotice({
+              title: `Auto configure wrote ${fileId}`,
+              message: `${mod}'s entries are in the mission. The loot balance changed what is listed below. Undo puts back what was there before.`,
+              balance: preview.balance,
+              fileId,
+            })
+            return
+          }
           navigate(manualFileLink(fileId))
         },
       })
@@ -1670,7 +1696,7 @@ export default function ModsPage() {
           : m.enabled
           ? 'Writes types.xml entries for this mod: the author’s entries from the Workshop page, or values copied from the vanilla item each class extends. You see them before anything is written, then change the values in the Types form.'
           : 'Enable the mod first to auto configure it',
-        onClick: () => previewAutoConfig(m.name),
+        onClick: () => previewAutoConfig(m.name, AUTO_CONFIG_DEFAULTS, {}, true),
       },
     ]
   }
@@ -1859,6 +1885,8 @@ export default function ModsPage() {
 
       {/* The tab's help shows here once it is open, so the tabs carry no tooltip. */}
       <PageIntro text={help.tabs?.[tab]} sub />
+
+      {tab === 'Installed' && <LootBalanceCard />}
 
       {tab === 'Installed' && (
         <div className="card">
@@ -2725,7 +2753,7 @@ export default function ModsPage() {
         message={autoConfigMessage(autoConfig)}
         confirmLabel="Add entries"
         confirmDisabled={!autoConfig?.count}
-        onConfirm={applyAutoConfig}
+        onConfirm={() => applyAutoConfig()}
         onCancel={() => setAutoConfig(null)}
       >
         <div className="autoconfig-dialog">
@@ -2735,7 +2763,7 @@ export default function ModsPage() {
               key={o.key}
               checked={!!autoConfig?.options?.[o.key]}
               onChange={() =>
-                previewAutoConfig(autoConfig.mod, { ...autoConfig.options, [o.key]: !autoConfig.options[o.key] })
+                previewAutoConfig(autoConfig.mod, { ...autoConfig.options, [o.key]: !autoConfig.options[o.key] }, balanceRequest)
               }
               label={o.label}
               help={o.tip}
@@ -2773,9 +2801,32 @@ export default function ModsPage() {
             </ul>
           </details>
         )}
+        {autoConfig && (
+          <BalanceOverrides
+            preview={autoConfig}
+            request={balanceRequest}
+            onRequest={(next) => previewAutoConfig(autoConfig.mod, autoConfig.options, next)}
+          />
+        )}
+        {autoConfig?.balance && <BalanceDetails balance={autoConfig.balance} />}
         {autoConfig?.xml && <CodeArea language="xml" value={autoConfig.xml} onChange={() => {}} readOnly />}
+        {autoConfig?.vanilla_xml && (
+          <details>
+            <summary>Vanilla items raised in balance-vanilla</summary>
+            <CodeArea language="xml" value={autoConfig.vanilla_xml} onChange={() => {}} readOnly />
+          </details>
+        )}
         </div>
       </ConfirmModal>
+
+      <BalanceNotice
+        notice={balanceNotice}
+        onClose={(open) => {
+          const fileId = balanceNotice?.fileId
+          setBalanceNotice(null)
+          if (fileId && open) navigate(manualFileLink(fileId))
+        }}
+      />
 
     </div>
   )

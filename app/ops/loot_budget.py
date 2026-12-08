@@ -492,8 +492,13 @@ def balance(
     # Each file's entries as the CE reads them, starting from their base values.
     per_file: list[tuple[AutoFile, list[tuple[ET.Element, TypeInfo, int, int]]]] = []
     extra: list[TypeInfo] = []
+    # What each entry holds now, before the base is put back: a change is
+    # reported against it, so a file already at its balanced values shows none.
+    current: dict[int, tuple[int, int]] = {}
     for f in files:
         elements = {el.get("name", "").lower(): el for el in f.root.iter("type")}
+        for el in elements.values():
+            current[id(el)] = (_int_child(el, "nominal"), _int_child(el, "min"))
         for name, (nom, mn) in (f.base or {}).items():
             el = elements.get(name.lower())
             if el is not None:
@@ -590,14 +595,17 @@ def balance(
             _set_child(el, "min", new_min)
             for key in item_k:
                 after[key] = after.get(key, 0.0) + (new_nom / len(item_k) if loot_map._never_placed(info) is None else 0)
-            if (new_nom, new_min) != (nom, mn):
+            old_nom, old_min = current.get(id(el), (nom, mn))
+            if (new_nom, new_min) != (old_nom, old_min):
                 reason = (
                     f"{settings.mode.replace('_', ' ')} {settings.percent} % of "
                     f"{', '.join(key_label(k) for k in item_k)}"
                 )
                 if authored:
                     reason += " (author's value scaled)"
-                changes.append(Change(f.file_id, f.mod, info.name, (nom, new_nom), (mn, new_min), reason))
+                if (new_nom, new_min) == (nom, mn):
+                    reason = "back to the value before the balance: the budget has room again"
+                changes.append(Change(f.file_id, f.mod, info.name, (old_nom, new_nom), (old_min, new_min), reason))
 
     vanilla_raise, vanilla_xml = _vanilla_raise(index, mission_dir, raise_keys, need, share, all_auto)
 
@@ -908,3 +916,179 @@ def set_override(mod_value: str, values: dict | None, *, manual_dir: Path) -> di
     manual_dir.mkdir(parents=True, exist_ok=True)
     atomic_write_text(manual_dir / OVERRIDES_FILE, json.dumps(data, indent=2, sort_keys=True))
     return clean
+
+
+# ── Writing a balance, its undo, and the offer after a mod change ────────
+#
+# Every write names what changed and why (decision 9): the `BalanceResult`
+# that caused it is returned, and the files' earlier content is kept in
+# `UNDO_FILE` for the Undo button of `apply_and_notify`. Earlier versions are
+# also in Versions, since `xml_manual` snapshots each write.
+
+UNDO_FILE = "loot-undo.json"
+_VANILLA_NOTE = "Zedstead's loot balance: vanilla items raised (plans/96)"
+
+
+def _mission_name(config) -> str:
+    from app.modmgr.mods import get_current_mission
+
+    mission = get_current_mission(config.server_cfg_path)
+    if not mission:
+        raise ValueError("Could not determine the current mission from serverDZ.cfg.")
+    return mission
+
+
+def write_auto_file(config, file_id: str, xml: str, *, mission: str) -> bool:
+    """Rewrite an existing Auto configure file with *xml*, record the hash
+    Zedstead wrote, and put it into the mission. Returns whether it applied."""
+    from app.xml import xml_manual
+
+    manual_dir = config.paths.custom_xml_dir
+    xml_manual.update_file(file_id, manual_dir=manual_dir, content=xml, written_sha256=content_hash(xml))
+    return xml_manual.apply_manual_file(config.server_dir_path, mission, file_id, manual_dir=manual_dir)
+
+
+def write_vanilla_file(config, xml: str, *, mission: str) -> bool:
+    """Create or rewrite the manual file `VANILLA_FILE_ID` (no mod) with *xml*
+    and put it into the mission."""
+    from app.xml import xml_manual
+
+    manual_dir = config.paths.custom_xml_dir
+    if xml_manual.get_file(VANILLA_FILE_ID, manual_dir=manual_dir) is None:
+        xml_manual.create_file(VANILLA_FILE_ID, "types", xml, manual_dir=manual_dir, note=_VANILLA_NOTE)
+    else:
+        xml_manual.update_file(VANILLA_FILE_ID, manual_dir=manual_dir, content=xml)
+    return xml_manual.apply_manual_file(config.server_dir_path, mission, VANILLA_FILE_ID, manual_dir=manual_dir)
+
+
+def _current_content(file_id: str, manual_dir: Path) -> str | None:
+    """A manual file's content, or None when there is no such file."""
+    from app.xml import xml_manual
+
+    if xml_manual.get_file(file_id, manual_dir=manual_dir) is None:
+        return None
+    try:
+        return xml_manual.file_content_path(file_id, manual_dir=manual_dir).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def record_undo(manual_dir: Path, before: dict[str, str | None], summary: str) -> None:
+    """Keep *before* (``{file_id: earlier content, or None for a new file}``)
+    as the one undo `undo_last` restores."""
+    import json
+    import time
+
+    from app.shared.json_utils import atomic_write_text
+
+    manual_dir.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(
+        manual_dir / UNDO_FILE,
+        json.dumps({"at": int(time.time()), "summary": summary, "files": before}, indent=2),
+    )
+
+
+def last_undo(*, manual_dir: Path) -> dict | None:
+    """The undo `record_undo` kept, or None."""
+    from app.shared.json_utils import load_json
+
+    path = manual_dir / UNDO_FILE
+    try:
+        data = load_json(path) if path.exists() else None
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) and isinstance(data.get("files"), dict) else None
+
+
+def undo_last(config) -> list[str]:
+    """Put back what the last balance write replaced: delete a file it
+    created, restore the earlier content of one it changed. Returns the file
+    ids it changed. Raises `ValueError` when there is nothing to undo."""
+    from app.xml import xml_manual
+
+    manual_dir = config.paths.custom_xml_dir
+    undo = last_undo(manual_dir=manual_dir)
+    if not undo:
+        raise ValueError("There is no loot balance to undo.")
+    mission = _mission_name(config)
+    done = []
+    for file_id, content in undo["files"].items():
+        if content is None:
+            if xml_manual.delete_file(file_id, manual_dir=manual_dir,
+                                      server_dir=config.server_dir_path, mission=mission):
+                drop_base(file_id, manual_dir=manual_dir)
+                done.append(file_id)
+        elif xml_manual.get_file(file_id, manual_dir=manual_dir) is not None:
+            if file_id == VANILLA_FILE_ID:
+                write_vanilla_file(config, content, mission=mission)
+            else:
+                write_auto_file(config, file_id, content, mission=mission)
+            done.append(file_id)
+    (manual_dir / UNDO_FILE).unlink(missing_ok=True)
+    return done
+
+
+def apply_rebalance(config, result: BalanceResult) -> dict:
+    """Write *result*: each changed auto file and the vanilla raise, each put
+    into the mission, with an undo recorded. Writes nothing for
+    ``report_only`` or a result without changes. Returns
+    ``{written: [file_id], result: result.to_dict()}``."""
+    if not result.writes:
+        return {"written": [], "result": result.to_dict()}
+    manual_dir = config.paths.custom_xml_dir
+    mission = _mission_name(config)
+    changed = sorted({c.file_id for c in result.changes})
+    targets = list(changed) + ([VANILLA_FILE_ID] if result.vanilla_xml else [])
+    record_undo(
+        manual_dir, {fid: _current_content(fid, manual_dir) for fid in targets},
+        f"{len(result.changes) + len(result.vanilla_raise)} entries rebalanced",
+    )
+    for file_id in changed:
+        write_auto_file(config, file_id, result.xml[file_id], mission=mission)
+    if result.vanilla_xml:
+        write_vanilla_file(config, result.vanilla_xml, mission=mission)
+    return {"written": targets, "result": result.to_dict()}
+
+
+def offer_line(result: BalanceResult) -> str:
+    """The one log sentence for a pending rebalance."""
+    files = len({c.file_id for c in result.changes})
+    entries = len(result.changes) + len(result.vanilla_raise)
+    return (
+        f"Loot balance: the mods changed, so {entries} entr{'y' if entries == 1 else 'ies'} in "
+        f"{files or 1} Auto configure file{'s' if files != 1 else ''} would be rescaled. "
+        "Review it on the Mods page (Loot balance) or with: zsm mods xml-rebalance --dry-run"
+    )
+
+
+def after_mod_change(config, *, log=None, unattended: bool = False) -> dict | None:
+    """After a mod was installed, removed, enabled or disabled: the rebalance
+    offer of decision 10, following ``loot_insight`` (decision 12).
+
+    With ``apply_and_notify`` and a person present it is written at once and
+    logged with what changed. Otherwise, and always for an unattended run, it
+    is only logged and offered. Returns ``{"offer"|"applied": …}`` or None when
+    nothing would change. Never raises: a report must not fail the change it
+    follows.
+    """
+    try:
+        manual_dir = config.paths.custom_xml_dir
+        if not auto_file_ids(manual_dir):
+            return None
+        result = rebalance_all(config)
+        if not (result.changes or result.vanilla_raise):
+            return None
+        settings = result.settings
+        if settings.insight == "apply_and_notify" and not unattended and settings.scope != "report_only":
+            written = apply_rebalance(config, result)
+            if log:
+                log(f"Loot balance: rescaled {len(result.changes)} entries in {', '.join(written['written'])}. "
+                    "Undo it on the Mods page (Loot balance).")
+            return {"applied": written}
+        if log:
+            log(offer_line(result))
+        return {"offer": result.to_dict()}
+    except Exception as e:  # noqa: BLE001 - a report must not sink the mod change
+        if log:
+            log(f"Loot balance: could not check the budget: {e}")
+        return None

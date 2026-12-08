@@ -458,7 +458,7 @@ def test_rebalance_starts_from_the_base_values(big, monkeypatch):
     xml_manual.update_file("auto-a", manual_dir=manual, content=scaled, written_sha256=lb.content_hash(scaled))
     again = lb.rebalance_all(config)
     assert again.xml["auto-a"] == scaled
-    assert again.changes[0].nominal == (200, 118)
+    assert again.changes == []  # already at its balanced values
 
 
 def test_a_file_written_before_the_hash_counts_as_edited():

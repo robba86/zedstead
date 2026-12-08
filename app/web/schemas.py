@@ -160,11 +160,24 @@ class ModServerSideRequest(BaseModel):
 
 
 class ModAutoConfigRequest(BaseModel):
-    """The Auto configure dialog's three switches (`mod_autoconfig.AutoConfigOptions`)."""
+    """The Auto configure dialog's three switches (`mod_autoconfig.AutoConfigOptions`),
+    and the loot balance for this mod (plans/96): ``override`` replaces the
+    instance's settings for this run (None: the stored override), ``answers``
+    holds the ``rarity`` or category ``weights``, and ``save_override`` stores
+    ``override`` for the mod."""
 
     split_nominal: bool = True
     guess_category: bool = True
     starter_nominal: bool = True
+    override: dict | None = None
+    answers: dict | None = None
+    save_override: bool = False
+
+
+class LootRebalanceRequest(BaseModel):
+    """The rebalance offer's Apply: the edited auto files the admin ticked."""
+
+    ticked: list[str] = []
 
 
 class ModLoadOrderRequest(BaseModel):

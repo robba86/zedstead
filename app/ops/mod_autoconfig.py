@@ -138,6 +138,17 @@ class AutoConfigPreview:
     split: list[dict] = field(default_factory=list)
     # What the options set on a default entry: {name, category, nominal, min}.
     guessed: list[dict] = field(default_factory=list)
+    # The loot budget (plans/96): `loot_budget.BalanceResult.to_dict()`, or
+    # {"problem": why} when the map's loot files cannot be used, or None.
+    balance: dict | None = None
+    # The entries before the balance scaled them; `apply` keeps them as the
+    # base a later rebalance starts from.
+    base_xml: str = ""
+    # `raise_vanilla`'s manual file balance-vanilla, or "".
+    vanilla_xml: str = ""
+    # one_question: the answer used and the one guessed from the classes.
+    rarity: str = ""
+    rarity_guess: str = ""
 
     @property
     def count(self) -> int:
@@ -167,6 +178,9 @@ class AutoConfigPreview:
             "options": self.options.to_dict(),
             "split": self.split,
             "guessed": self.guessed,
+            "balance": self.balance,
+            "rarity": self.rarity,
+            "rarity_guess": self.rarity_guess,
         }
 
 
@@ -262,11 +276,17 @@ def build(
     *,
     fetch_description: Callable[[str], str | None] | None = None,
     options: AutoConfigOptions | None = None,
+    override: dict | None = None,
+    answers: dict | None = None,
 ) -> AutoConfigPreview:
-    """The types entries Auto configure would write for *mod_name*.
+    """The types entries Auto configure would write for *mod_name*, balanced
+    against the map's loot points (`_balance_preview`, plans/96).
 
-    *fetch_description* defaults to the keyless Workshop details call. Raises
-    `AutoConfigError` when the mod defines no classes or there is no mission.
+    *fetch_description* defaults to the keyless Workshop details call.
+    *override* replaces the instance's loot settings for this mod (default:
+    the stored one, `loot_budget.override_for`), and *answers* holds the
+    dialog's ``rarity`` or category ``weights``. Raises `AutoConfigError`
+    when the mod defines no classes or there is no mission.
     """
     from app.modmgr import modlist, workshop_api
 
@@ -350,7 +370,80 @@ def build(
 
     preview.zero_nominal = [el.get("name", "") for el in elements if _nominal(el) == 0]
     preview.xml = _render(elements) if elements else ""
+    preview.base_xml = preview.xml
+    if elements:
+        kinds = [_kind(classes[el.get("name", "").lower()]) for el in elements
+                 if el.get("name", "").lower() in classes]
+        categories = [(el.find("category").get("name", "") if el.find("category") is not None else "")
+                      for el in elements]
+        _balance_preview(config, preview, elements, kinds, categories, override, answers)
     return preview
+
+
+def guess_rarity(kinds: list[str], categories: list[str]) -> str:
+    """`one_question`'s default answer from the mod's items (plans/96
+    decision 15, assumed): weapons and explosives rare, magazines and ammo
+    uncommon, the rest common. The answer of the most items wins; a tie goes
+    to the rarer one."""
+    counts = {"rare": 0, "uncommon": 0, "common": 0}
+    for kind, category in zip(kinds, categories + [""] * (len(kinds) - len(categories))):
+        if kind == "weapon" or category == "explosives":
+            counts["rare"] += 1
+        elif kind == "magazine":
+            counts["uncommon"] += 1
+        else:
+            counts["common"] += 1
+    return max(("rare", "uncommon", "common"), key=lambda k: counts[k])
+
+
+def _balance_preview(config, preview, elements, kinds, categories, override, answers) -> None:
+    """Scale *preview*'s entries with `loot_budget.balance` and record why.
+
+    ``mod_only`` puts the scaled entries into ``preview.xml``. ``raise_vanilla``
+    keeps them and fills ``vanilla_xml``. ``report_only`` keeps them and only
+    lists the suggestion. A map whose loot files cannot be used leaves the
+    entries as built and says why in ``balance``.
+    """
+    from app.maps import loot_map
+    from app.modmgr import modlist
+    from app.ops import loot_budget
+    from app.xml.xml_utils import get_mission_dir
+
+    manual_dir = config.paths.custom_xml_dir
+    if override is None:
+        mod_id = modlist.workshop_ids(config).get(preview.mod, "")
+        override = loot_budget.override_for(preview.mod, mod_id, manual_dir=manual_dir)
+    answers = {**override, **(answers or {})}
+    settings = loot_budget.BalanceSettings.from_config(config, override)
+    mission_dir = get_mission_dir(config)
+    index = loot_map.index_for(mission_dir) if mission_dir is not None else None
+    if index is None or index.problem:
+        preview.balance = {"problem": (index.problem if index else "no mission"), "settings": settings.to_dict()}
+        return
+    weight, category_weights = 1.0, None
+    if settings.questions == "one_question":
+        preview.rarity_guess = guess_rarity(kinds, categories)
+        rarity = answers.get("rarity")
+        preview.rarity = rarity if rarity in loot_budget.RARITY_WEIGHTS else preview.rarity_guess
+        weight = loot_budget.RARITY_WEIGHTS[preview.rarity]
+    elif settings.questions == "sliders" and isinstance(answers.get("weights"), dict):
+        category_weights = loot_budget._clean_weights(answers["weights"])
+    root = ET.Element("types")
+    root.extend(copy.deepcopy(el) for el in elements)
+    result = loot_budget.balance(
+        [loot_budget.AutoFile(
+            file_id=preview.file_id, mod=preview.mod, root=root,
+            authored=frozenset(preview.from_workshop), weight=weight, category_weights=category_weights,
+        )],
+        index, settings, mission_dir=mission_dir,
+        auto_files=loot_budget.auto_file_ids(manual_dir) - {preview.file_id},
+    )
+    preview.balance = result.to_dict()
+    if settings.scope == "mod_only" and settings.mode != "vanilla_density":
+        preview.xml = result.xml[preview.file_id]
+        preview.zero_nominal = [el.get("name", "") for el in root.iter("type") if _nominal(el) == 0]
+    elif settings.scope == "raise_vanilla":
+        preview.vanilla_xml = result.vanilla_xml
 
 
 def _int_of(el: ET.Element, tag: str) -> int:
@@ -482,14 +575,37 @@ def apply(config: DayzConfig, preview: AutoConfigPreview) -> dict:
     mission = get_current_mission(config.server_cfg_path)
     if not mission:
         raise AutoConfigError("Could not determine the current mission from serverDZ.cfg.")
+    from app.ops import loot_budget
+
+    before = {preview.file_id: None}
+    if preview.vanilla_xml:
+        before[loot_budget.VANILLA_FILE_ID] = loot_budget._current_content(loot_budget.VANILLA_FILE_ID, manual_dir)
     link = xml_manual.create_file(
         preview.file_id, "types", preview.xml, manual_dir=manual_dir, mod=preview.mod,
-        note=f"Auto configure ({preview.source})",
+        note=f"{loot_budget.AUTO_NOTE_PREFIX} ({preview.source})",
     )
+    # What Zedstead wrote and the values before the balance: a rebalance
+    # tells the admin's edits by the hash and starts from the base (plans/96).
+    xml_manual.update_file(preview.file_id, manual_dir=manual_dir,
+                           written_sha256=loot_budget.content_hash(preview.xml))
+    try:
+        from app.xml.xml_text import parse_xml_text
+
+        base_root = parse_xml_text(preview.base_xml or preview.xml).getroot()
+        loot_budget.save_base(preview.file_id, base_root, preview.from_workshop, manual_dir=manual_dir)
+    except (ET.ParseError, OSError) as e:
+        raise AutoConfigError(f"Could not record the values before the balance: {e}") from None
     applied = xml_manual.apply_manual_file(
         config.server_dir_path, mission, preview.file_id, manual_dir=manual_dir,
     )
-    return {"file_id": link["id"], "applied": applied, "count": preview.count, "source": preview.source}
+    if preview.vanilla_xml:
+        loot_budget.write_vanilla_file(config, preview.vanilla_xml, mission=mission)
+    loot_budget.record_undo(manual_dir, before, f"Auto configure {preview.mod}")
+    changes = (preview.balance or {}).get("changes", [])
+    return {
+        "file_id": link["id"], "applied": applied, "count": preview.count, "source": preview.source,
+        "balanced": len(changes), "vanilla_raised": bool(preview.vanilla_xml),
+    }
 
 
 # ── Zedstead's library ──────────────────────────────────────────────────

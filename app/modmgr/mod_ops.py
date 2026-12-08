@@ -241,6 +241,11 @@ def uninstall_mods(
                     f"written by {mod}, not deleted with it. Remove it from "
                     f"Cleanup > Leftover mod data if you don't need it."
                 )
+    if mission:
+        # The removed mods' room goes back to the other auto files (plans/96).
+        from app.ops.loot_budget import after_mod_change
+
+        after_mod_change(config, log=log)
 
 
 # ── Dependency helpers ───────────────────────────────────────────────

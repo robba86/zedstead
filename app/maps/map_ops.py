@@ -1261,10 +1261,10 @@ def leave_behind(
             continue
         name = row["name"]
         if mark_enabled is None:
-            mods_mod.set_mod_enabled(config, name, log=log)
+            mods_mod.set_mod_enabled(config, name, log=log, rebalance=False)
         else:
             mark_enabled(name)
-            mods_mod.apply_mod_state_to_mission_xml(config, name, enable=True, log=log)
+            mods_mod.apply_mod_state_to_mission_xml(config, name, enable=True, log=log, rebalance=False)
         turned_on.append(name)
         log(f"  Turned on {name}: {map_id} needs it.")
 

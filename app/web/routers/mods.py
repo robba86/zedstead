@@ -28,6 +28,7 @@ from app.web.deps import get_state, require_session
 from app.web.jobs import Job, JobConflictError, JobRunner, conflict_response
 from app.web.schemas import (
     ModAddRequest,
+    LootRebalanceRequest,
     ModAutoConfigRequest,
     ModInstallRequest,
     ModLoadOrderRequest,
@@ -734,7 +735,23 @@ def _autoconfig_options(body: ModAutoConfigRequest | None):
     """The dialog's switches as `AutoConfigOptions`; no body means all on."""
     from app.ops.mod_autoconfig import AutoConfigOptions
 
-    return AutoConfigOptions.from_dict(body.model_dump() if body else None)
+    data = body.model_dump(include={"split_nominal", "guess_category", "starter_nominal"}) if body else None
+    return AutoConfigOptions.from_dict(data)
+
+
+def _autoconfig_balance(config, name: str, body: ModAutoConfigRequest | None) -> dict:
+    """The loot balance keywords for `mod_autoconfig.build` from the request,
+    after storing the override when asked (400 on a bad one, plans/96)."""
+    from app.ops import loot_budget
+
+    if body is None:
+        return {}
+    if body.save_override:
+        try:
+            loot_budget.set_override(name, body.override or {}, manual_dir=config.paths.custom_xml_dir)
+        except loot_budget.OverridesError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from None
+    return {"override": body.override, "answers": body.answers}
 
 
 @router.post("/{name}/xml/auto-config/preview")
@@ -747,9 +764,10 @@ async def autoconfig_preview(
 
     config = state.config
     _autoconfig_target(config, name)
+    balance = _autoconfig_balance(config, name, body)
     try:
         preview = await asyncio.to_thread(
-            functools.partial(mod_autoconfig.build, config, name, options=_autoconfig_options(body))
+            functools.partial(mod_autoconfig.build, config, name, options=_autoconfig_options(body), **balance)
         )
     except mod_autoconfig.AutoConfigError as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
@@ -767,12 +785,20 @@ async def autoconfig_apply(
     config = state.config
     _autoconfig_target(config, name)
     options = _autoconfig_options(body)
+    balance = _autoconfig_balance(config, name, body)
 
     async def _job_coro(job: Job) -> dict:
         job.log_line(f"Building types entries for {name}...")
         try:
-            preview = await asyncio.to_thread(functools.partial(mod_autoconfig.build, config, name, options=options))
+            preview = await asyncio.to_thread(
+                functools.partial(mod_autoconfig.build, config, name, options=options, **balance)
+            )
             job.log_line(f"{preview.count} entries ({preview.source}), {len(preview.skipped)} classes skipped.")
+            for change in (preview.balance or {}).get("changes", []):
+                job.log_line(
+                    f"Balanced {change['name']}: nominal {change['nominal_old']} -> {change['nominal_new']}, "
+                    f"min {change['min_old']} -> {change['min_new']} ({change['reason']})."
+                )
             result = await asyncio.to_thread(mod_autoconfig.apply, config, preview)
         except mod_autoconfig.AutoConfigError as e:
             raise RuntimeError(str(e)) from None
@@ -787,6 +813,74 @@ async def autoconfig_apply(
     except JobConflictError as e:
         return conflict_response(e)
     return {"job_id": job.id}
+
+
+# ---------------------------------------------------------------------------
+# Loot balance (plans/96): the rebalance offer of every Auto configure file,
+# its Apply, and the Undo of the last balance write. The logic lives in
+# app/ops/loot_budget.py.
+# ---------------------------------------------------------------------------
+
+
+@router.get("/loot-balance")
+async def loot_balance_status(state: WebState = Depends(get_state)) -> dict:
+    """The pending rebalance (``offer``, None when nothing would change) and
+    the last write that can be undone (``undo``)."""
+    from app.ops import loot_budget
+
+    config = state.config
+    manual_dir = config.paths.custom_xml_dir
+
+    def _status() -> dict:
+        offer = None
+        problem = ""
+        if loot_budget.auto_file_ids(manual_dir):
+            try:
+                result = loot_budget.rebalance_all(config)
+                if result.changes or result.vanilla_raise or result.edited or result.shipped_over:
+                    offer = result.to_dict()
+            except ValueError as e:
+                problem = str(e)
+        undo = loot_budget.last_undo(manual_dir=manual_dir)
+        return {"offer": offer, "problem": problem,
+                "undo": {"at": undo["at"], "summary": undo.get("summary", "")} if undo else None}
+
+    return await asyncio.to_thread(_status)
+
+
+@router.post("/loot-balance/apply")
+async def loot_balance_apply(body: LootRebalanceRequest, state: WebState = Depends(get_state)) -> dict:
+    """Rescale every auto file as the offer showed, ticked edited files too.
+    Under the merge lock, since it writes the same mission files."""
+    from app.ops import loot_budget
+
+    state.jobs.refuse_while_busy()
+    config = state.config
+
+    def _apply() -> dict:
+        result = loot_budget.rebalance_all(config, ticked=set(body.ticked))
+        return loot_budget.apply_rebalance(config, result)
+
+    try:
+        out = await asyncio.to_thread(_apply)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
+    await state.hub.broadcast({"type": "configs_changed"})
+    return out
+
+
+@router.post("/loot-balance/undo")
+async def loot_balance_undo(state: WebState = Depends(get_state)) -> dict:
+    """Put back what the last balance write replaced."""
+    from app.ops import loot_budget
+
+    state.jobs.refuse_while_busy()
+    try:
+        files = await asyncio.to_thread(loot_budget.undo_last, state.config)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
+    await state.hub.broadcast({"type": "configs_changed"})
+    return {"files": files}
 
 
 # ---------------------------------------------------------------------------

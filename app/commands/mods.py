@@ -841,7 +841,19 @@ def mods_rollback(do_restore: bool, do_discard: bool):
 @click.option("--no-split", is_flag=True, help="Each variant keeps its vanilla parent's full nominal and min.")
 @click.option("--no-category", is_flag=True, help="No category guess for an item with no known parent.")
 @click.option("--no-starter", is_flag=True, help="Nominal 0 for an item with no known parent.")
-def xml_autoconfig(name, dry_run, no_split, no_category, no_starter):
+@click.option("--balance-mode", type=click.Choice(["shared_budget", "per_mod", "vanilla_density"]),
+              help="Loot balance mode for this mod (default: the loot_balance_mode setting).")
+@click.option("--budget", type=click.Choice(["15", "25", "40"]),
+              help="Budget in percent of the loot points (default: loot_budget_percent).")
+@click.option("--balance-scope", type=click.Choice(["mod_only", "raise_vanilla", "report_only"]),
+              help="What the balance may change (default: loot_balance_scope).")
+@click.option("--author-values", type=click.Choice(["keep_and_warn", "scale"]),
+              help="Workshop values over the budget (default: loot_author_values).")
+@click.option("--rarity", type=click.Choice(["common", "uncommon", "rare"]),
+              help="How common the mod's loot is, with loot_questions one_question.")
+@click.option("--save-override", is_flag=True, help="Keep the balance flags above as this mod's override.")
+def xml_autoconfig(name, dry_run, no_split, no_category, no_starter, balance_mode, budget, balance_scope,
+                   author_values, rarity, save_override):
     """Write types.xml entries for a mod that ships no XML (Auto configure).
 
     The author's <type> blocks from the Workshop description come first. Every
@@ -849,8 +861,12 @@ def xml_autoconfig(name, dry_run, no_split, no_category, no_starter):
     parent share its nominal and min, and an item with no known parent gets a
     category guess and a small starter nominal, unless a --no-* flag turns
     that off. The result is a manual XML file of the mod, applied to the mission.
+
+    The entries are then balanced against the map's loot points (the Mod loot
+    balance settings, or the --balance-* flags for this mod), and every change
+    is printed with its reason.
     """
-    from app.ops import mod_autoconfig
+    from app.ops import loot_budget, mod_autoconfig
 
     config = DayzConfig.load()
     if name not in modlist.installed(config):
@@ -861,8 +877,20 @@ def xml_autoconfig(name, dry_run, no_split, no_category, no_starter):
         options = mod_autoconfig.AutoConfigOptions(
             split_nominal=not no_split, guess_category=not no_category, starter_nominal=not no_starter
         )
-        preview = mod_autoconfig.build(config, name, options=options)
-    except mod_autoconfig.AutoConfigError as e:
+        flags = {"mode": balance_mode, "percent": budget, "scope": balance_scope, "author_values": author_values}
+        flags = {k: v for k, v in flags.items() if v}
+        if save_override:
+            loot_budget.set_override(name, flags, manual_dir=config.paths.custom_xml_dir)
+        override = None
+        if flags:
+            ids = modlist.workshop_ids(config)
+            stored = loot_budget.override_for(name, ids.get(name, ""), manual_dir=config.paths.custom_xml_dir)
+            override = {**stored, **flags}
+        preview = mod_autoconfig.build(
+            config, name, options=options, override=override,
+            answers={"rarity": rarity} if rarity else None,
+        )
+    except (mod_autoconfig.AutoConfigError, loot_budget.OverridesError) as e:
         raise click.ClickException(str(e)) from None
     console.print(f"{preview.count} entries ({preview.source or 'none'}) for {name}", markup=False)
     if preview.workshop_note:
@@ -883,6 +911,9 @@ def xml_autoconfig(name, dry_run, no_split, no_category, no_starter):
         console.print(f"  {cls}: no known parent, {what}", markup=False)
     for row in preview.skipped:
         console.print(f"  skipped {row['name']}: {row['reason']}", style="dim", markup=False)
+    _print_balance(preview.balance)
+    if preview.rarity:
+        console.print(f"Rarity: {preview.rarity} (guessed from the classes: {preview.rarity_guess})", markup=False)
     if dry_run:
         console.print(preview.xml or "(nothing to add)", markup=False)
         return
@@ -892,3 +923,71 @@ def xml_autoconfig(name, dry_run, no_split, no_category, no_starter):
         raise click.ClickException(str(e)) from None
     state = "applied to the mission" if result["applied"] else "stored, not applied"
     console.print(f"Manual file {result['file_id']}: {state}.", markup=False)
+
+
+def _print_balance(balance: dict | None) -> None:
+    """The loot balance of a preview or a rebalance (plans/96), one line per
+    key and per change, with the overlap note."""
+    if not balance:
+        return
+    if balance.get("problem"):
+        console.print(f"Loot balance skipped: {balance['problem']}.", markup=False)
+        return
+    s = balance["settings"]
+    console.print(f"Loot balance: {s['mode']}, {s['percent']} %, {s['scope']}.", markup=False)
+    for row in balance.get("rows", []):
+        console.print(
+            f"  {row['label']}: {row['capacity']} points, vanilla {row['vanilla']}, shipped {row['shipped']}, "
+            f"other auto {row['other_auto']}, this {row['before']} -> {row['after']} (budget {row['budget']})",
+            markup=False,
+        )
+    for c in balance.get("changes", []):
+        console.print(
+            f"  {c['file_id']} {c['name']}: nominal {c['nominal_old']} -> {c['nominal_new']}, "
+            f"min {c['min_old']} -> {c['min_new']} ({c['reason']})", markup=False,
+        )
+    for c in balance.get("vanilla_raise", []):
+        console.print(f"  raise {c['name']}: nominal {c['nominal_old']} -> {c['nominal_new']}", markup=False)
+    for o in balance.get("over_budget", []):
+        console.print(f"  kept the author's {o['name']} (nominal {o['nominal']}) over the budget", markup=False)
+    for o in balance.get("shipped_over", []):
+        console.print(
+            f"  {o['label']}: mods that ship their own types use {o['shipped']} of {o['budget']} "
+            f"({', '.join(o['mods'])}). Zedstead scales nothing of theirs.", markup=False,
+        )
+    for file_id in balance.get("edited", []):
+        console.print(f"  {file_id}: you edited it, left alone (--tick {file_id} to rescale it)", markup=False)
+    console.print(balance.get("overlap_note", ""), style="dim", markup=False)
+
+
+@mods_group.command(name="xml-rebalance")
+@click.option("--dry-run", is_flag=True, help="Show what would change, write nothing.")
+@click.option("--tick", "ticked", multiple=True, help="Rescale this edited auto file too (repeatable).")
+@click.option("--undo", is_flag=True, help="Put back what the last balance write replaced.")
+def xml_rebalance(dry_run, ticked, undo):
+    """Rescale every Auto configure file to the loot budget at once.
+
+    Run it after adding, removing, enabling or disabling a mod: the budget is
+    shared, so every auto file's room changes. A file you edited is left alone
+    unless you name it with --tick.
+    """
+    from app.ops import loot_budget
+
+    config = DayzConfig.load()
+    try:
+        if undo:
+            files = loot_budget.undo_last(config)
+            console.print(f"Put back: {', '.join(files) or 'nothing'}.", markup=False)
+            return
+        result = loot_budget.rebalance_all(config, ticked=set(ticked))
+    except ValueError as e:
+        raise click.ClickException(str(e)) from None
+    _print_balance(result.to_dict())
+    if not (result.changes or result.vanilla_raise):
+        console.print("Nothing to rescale.", markup=False)
+        return
+    if dry_run or not result.writes:
+        console.print("Nothing written.", markup=False)
+        return
+    out = loot_budget.apply_rebalance(config, result)
+    console.print(f"Rescaled: {', '.join(out['written'])}. Undo: zsm mods xml-rebalance --undo", markup=False)

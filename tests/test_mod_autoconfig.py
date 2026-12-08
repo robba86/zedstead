@@ -462,3 +462,190 @@ def test_xml_status_counts_items_that_never_spawn(app_and_config, sample_config,
         _login(client)
         rows = client.get("/api/mods/xml-status").json()["mods"]
     assert rows[MOD]["missing"] == len(ITEM_NAMES)
+
+
+# --- the loot budget (plans/96) --------------------------------------------------
+
+LOOT_PROTO = """<prototype>
+  <group name="Land_Barracks" lootmax="4">
+    <usage name="Military"/>
+    <container name="lootFloor">
+      <category name="weapons"/>
+      <point pos="1 0 1"/><point pos="2 0 1"/><point pos="3 0 1"/><point pos="4 0 1"/>
+    </container>
+  </group>
+</prototype>
+"""
+
+
+@pytest.fixture()
+def loot_mission(mission):
+    """Two barracks: Military / weapons holds 8, so a 25 % budget is 2."""
+    (mission / "mapgroupproto.xml").write_text(LOOT_PROTO)
+    (mission / "mapgrouppos.xml").write_text(
+        '<map><group name="Land_Barracks" pos="10 0 10"/><group name="Land_Barracks" pos="900 0 900"/></map>'
+    )
+    from app.maps import building_map, loot_map
+
+    loot_map._cache.clear()
+    building_map._cache.clear()
+    return mission
+
+
+def _rifles(xml: str) -> dict:
+    import xml.etree.ElementTree as ET
+
+    root = ET.fromstring(xml.split("?>", 1)[1])
+    return {el.get("name"): int(el.findtext("nominal")) for el in root.iter("type") if "Rifle" in el.get("name")}
+
+
+def test_the_preview_carries_the_balance_and_writes_nothing(sample_config, loot_mission):
+    preview = mod_autoconfig.build(sample_config, MOD, fetch_description=_no_workshop)
+    bal = preview.to_dict()["balance"]
+    assert bal["settings"]["mode"] == "shared_budget" and bal["settings"]["percent"] == 25
+    row = next(r for r in bal["rows"] if r["label"] == "Military / weapons")
+    assert row["capacity"] == 8 and row["vanilla"] == 7 and row["before"] == 8
+    assert _rifles(preview.base_xml) == {"InventedRifle": 4, "InventedRifle_Black": 4}
+    assert _rifles(preview.xml) == {"InventedRifle": 1, "InventedRifle_Black": 1}
+    assert {c["name"] for c in bal["changes"]} >= {"InventedRifle", "InventedRifle_Black"}
+    assert xml_manual.load_files(manual_dir=sample_config.paths.custom_xml_dir) == []
+
+
+def test_report_only_keeps_the_entries_and_lists_the_suggestion(sample_config, loot_mission):
+    sample_config.loot_balance_scope = "report_only"
+    preview = mod_autoconfig.build(sample_config, MOD, fetch_description=_no_workshop)
+    assert _rifles(preview.xml) == {"InventedRifle": 4, "InventedRifle_Black": 4}
+    assert preview.balance["changes"] and preview.balance["writes"] is False
+
+
+def test_apply_records_the_written_hash_and_the_base(sample_config, loot_mission):
+    from app.ops import loot_budget
+
+    preview = mod_autoconfig.build(sample_config, MOD, fetch_description=_no_workshop)
+    result = mod_autoconfig.apply(sample_config, preview)
+    assert result["balanced"] >= 2
+    manual = sample_config.paths.custom_xml_dir
+    link = xml_manual.get_file(preview.file_id, manual_dir=manual)
+    assert link["written_sha256"] == loot_budget.content_hash(preview.xml)
+    base = loot_budget.load_base(manual_dir=manual)[preview.file_id]["entries"]
+    assert base["InventedRifle"] == [4, 2]
+    assert loot_budget.last_undo(manual_dir=manual)["files"] == {preview.file_id: None}
+
+
+def test_undo_deletes_the_new_auto_file(sample_config, loot_mission):
+    from app.ops import loot_budget
+
+    preview = mod_autoconfig.build(sample_config, MOD, fetch_description=_no_workshop)
+    mod_autoconfig.apply(sample_config, preview)
+    assert loot_budget.undo_last(sample_config) == [preview.file_id]
+    assert xml_manual.get_file(preview.file_id, manual_dir=sample_config.paths.custom_xml_dir) is None
+    assert not (loot_mission / "custom" / f"user-{preview.file_id}.xml").exists()
+    with pytest.raises(ValueError):
+        loot_budget.undo_last(sample_config)
+
+
+def test_raise_vanilla_writes_its_own_file_and_keeps_the_mod(sample_config, loot_mission):
+    from app.ops import loot_budget
+
+    sample_config.loot_balance_scope = "raise_vanilla"
+    preview = mod_autoconfig.build(sample_config, MOD, fetch_description=_no_workshop)
+    assert _rifles(preview.xml) == {"InventedRifle": 4, "InventedRifle_Black": 4}
+    mod_autoconfig.apply(sample_config, preview)
+    raised = (loot_mission / "custom" / f"user-{loot_budget.VANILLA_FILE_ID}.xml").read_text()
+    assert 'name="VanillaRifle"' in raised
+    assert "<nominal>7</nominal>" in (loot_mission / "db" / "types.xml").read_text()
+
+
+def test_one_question_guesses_rare_for_weapons_and_takes_an_answer(sample_config, loot_mission):
+    sample_config.loot_questions = "one_question"
+    preview = mod_autoconfig.build(sample_config, MOD, fetch_description=_no_workshop)
+    assert preview.rarity == preview.rarity_guess == "rare"
+    answered = mod_autoconfig.build(sample_config, MOD, fetch_description=_no_workshop,
+                                    answers={"rarity": "common"})
+    assert answered.rarity == "common" and answered.rarity_guess == "rare"
+
+
+def test_guess_rarity():
+    assert mod_autoconfig.guess_rarity(["weapon", "item"], ["weapons", "clothes"]) == "rare"
+    assert mod_autoconfig.guess_rarity(["magazine", "magazine", "item"], []) == "uncommon"
+    assert mod_autoconfig.guess_rarity(["item", "item", "item"], ["food", "explosives", "food"]) == "common"
+    assert mod_autoconfig.guess_rarity(["item", "item"], ["food", "explosives"]) == "rare"  # a tie
+    assert mod_autoconfig.guess_rarity(["item"], ["explosives"]) == "rare"
+
+
+def test_a_stored_override_changes_this_mod_only(sample_config, loot_mission):
+    from app.ops import loot_budget
+
+    loot_budget.set_override(MOD, {"mode": "vanilla_density"}, manual_dir=sample_config.paths.custom_xml_dir)
+    preview = mod_autoconfig.build(sample_config, MOD, fetch_description=_no_workshop)
+    assert preview.balance["settings"]["mode"] == "vanilla_density"
+    assert _rifles(preview.xml) == {"InventedRifle": 4, "InventedRifle_Black": 4}
+
+
+def test_a_map_without_loot_files_skips_the_balance_and_says_why(sample_config, mission):
+    preview = mod_autoconfig.build(sample_config, MOD, fetch_description=_no_workshop)
+    assert preview.balance["problem"] == "no_mapgroupproto"
+    assert preview.xml == preview.base_xml
+
+
+def test_after_a_mod_change_the_rebalance_is_offered_or_applied(sample_config, loot_mission):
+    from app.ops import loot_budget
+
+    preview = mod_autoconfig.build(sample_config, MOD, fetch_description=_no_workshop)
+    mod_autoconfig.apply(sample_config, preview)
+    manual = sample_config.paths.custom_xml_dir
+    # The barracks double: the budget grows, but a rebalance never scales up
+    # past the base, and the file is already at its scaled values.
+    lines: list[str] = []
+    assert loot_budget.after_mod_change(sample_config, log=lines.append) is None
+    # A third of the room goes: an offer, nothing written.
+    (loot_mission / "mapgrouppos.xml").write_text('<map><group name="Land_Barracks" pos="10 0 10"/></map>')
+    written = xml_manual.file_content_path(preview.file_id, manual_dir=manual).read_text()
+    out = loot_budget.after_mod_change(sample_config, log=lines.append)
+    assert out is None or "offer" in out
+    assert xml_manual.file_content_path(preview.file_id, manual_dir=manual).read_text() == written
+
+
+def test_web_loot_balance_status_apply_and_undo(app_and_config, sample_config, loot_mission, monkeypatch):  # noqa: F811
+    from app.ops import loot_budget
+
+    monkeypatch.setattr("app.modmgr.workshop_api.get_public_description", _no_workshop)
+    with TestClient(app_and_config) as client:
+        _login(client)
+        assert client.get("/api/mods/loot-balance").json()["offer"] is None
+        job = _poll_job(client, client.post(f"/api/mods/{MOD}/xml/auto-config").json()["job_id"])
+        assert job["status"] == "success", job
+        assert client.get("/api/mods/loot-balance").json()["undo"]["summary"] == f"Auto configure {MOD}"
+        # The admin's edit: the offer lists it and leaves it alone.
+        f = xml_manual.file_content_path("auto-invented-guns", manual_dir=sample_config.paths.custom_xml_dir)
+        f.write_text(f.read_text().replace("<nominal>1</nominal>", "<nominal>9</nominal>"))
+        offer = client.get("/api/mods/loot-balance").json()["offer"]
+        assert offer["edited"] == ["auto-invented-guns"]
+        assert loot_budget.load_base(manual_dir=sample_config.paths.custom_xml_dir)
+        resp = client.post("/api/mods/loot-balance/apply", json={"ticked": ["auto-invented-guns"]})
+        assert resp.status_code == 200 and resp.json()["written"] == ["auto-invented-guns"]
+        assert "<nominal>9</nominal>" not in f.read_text()
+        assert client.post("/api/mods/loot-balance/undo").json()["files"] == ["auto-invented-guns"]
+        assert "<nominal>9</nominal>" in f.read_text()
+        assert client.post("/api/mods/loot-balance/undo").status_code == 400
+
+
+def test_cli_prints_the_balance_and_rebalances(sample_config, loot_mission, monkeypatch):
+    from click.testing import CliRunner
+
+    from app.commands import mods as mods_cmd
+
+    monkeypatch.setattr("app.modmgr.workshop_api.get_public_description", _no_workshop)
+    monkeypatch.setattr(mods_cmd.DayzConfig, "load", classmethod(lambda cls, *a, **k: sample_config))
+    runner = CliRunner()
+    out = runner.invoke(mods_cmd.mods_group, ["xml-autoconfig", MOD, "--dry-run", "--budget", "40"])
+    assert out.exit_code == 0, out.output
+    assert "Loot balance: shared_budget, 40 %" in out.output and "Military / weapons: 8 points" in out.output
+    assert "rows overlap" in out.output
+    assert xml_manual.load_files(manual_dir=sample_config.paths.custom_xml_dir) == []
+
+    assert runner.invoke(mods_cmd.mods_group, ["xml-autoconfig", MOD]).exit_code == 0
+    out = runner.invoke(mods_cmd.mods_group, ["xml-rebalance", "--dry-run"])
+    assert out.exit_code == 0 and "Nothing to rescale." in out.output
+    out = runner.invoke(mods_cmd.mods_group, ["xml-rebalance", "--undo"])
+    assert out.exit_code == 0 and "auto-invented-guns" in out.output

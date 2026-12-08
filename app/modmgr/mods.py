@@ -80,7 +80,7 @@ def split_name_id(line: str) -> tuple[str, str] | None:
 
 
 def apply_mod_state_to_mission_xml(
-    config: DayzConfig, mod_name: str, *, enable: bool, log=None
+    config: DayzConfig, mod_name: str, *, enable: bool, log=None, rebalance: bool = True,
 ) -> None:
     """Make the mission XMLs reflect a mod's new enabled/disabled state.
 
@@ -99,6 +99,10 @@ def apply_mod_state_to_mission_xml(
     re-registers exactly this mod's, and the usual "a scoped merge deletes a
     disabled mod's parked wrappers" rule doesn't bite here: the unwrap above has
     already consumed them, and by this point the mod is enabled.
+
+    *rebalance* offers the loot rebalance of plans/96 afterwards
+    (`loot_budget.after_mod_change`). A caller that changes several mods in a
+    row, such as a map switch, passes False.
     """
     from app.xml.xml_economy import (
         disable_mod_economy_entries,
@@ -135,6 +139,10 @@ def apply_mod_state_to_mission_xml(
         disabled_mods=modlist.disabled(config),
         log=log,
     )
+    if rebalance:
+        from app.ops.loot_budget import after_mod_change
+
+        after_mod_change(config, log=log)
 
 
 def reconfigure_mod_xml(config: DayzConfig, mod_name: str, log=None) -> dict:
@@ -193,10 +201,15 @@ def reconfigure_mod_xml(config: DayzConfig, mod_name: str, log=None) -> dict:
             config.server_dir_path, mission, manual_dir=manual_dir, only_mod=mod_name, log=log,
         )
     ]
+    # A new mod changes the budget of every auto file (plans/96 decision 10).
+    from app.ops.loot_budget import after_mod_change
+
+    loot = after_mod_change(config, log=log)
     return {
         "mission": mission,
         "linked": [dest for dest, _type, _mod in linked],
         "failed": failed,
+        "loot_balance": loot,
     }
 
 
@@ -228,11 +241,12 @@ def set_mod_disabled(config: DayzConfig, mod_name: str, log=None) -> None:
     apply_mod_state_to_mission_xml(config, mod_name, enable=False, log=log)
 
 
-def set_mod_enabled(config: DayzConfig, mod_name: str, log=None) -> None:
-    """Turn a mod on, re-merge its mission XML, and save config (the triage)."""
+def set_mod_enabled(config: DayzConfig, mod_name: str, log=None, *, rebalance: bool = True) -> None:
+    """Turn a mod on, re-merge its mission XML, and save config (the triage).
+    *rebalance* as in `apply_mod_state_to_mission_xml`."""
     if mark_enabled(config, mod_name):
         config.save()
-    apply_mod_state_to_mission_xml(config, mod_name, enable=True, log=log)
+    apply_mod_state_to_mission_xml(config, mod_name, enable=True, log=log, rebalance=rebalance)
 
 
 def mark_server_side(config: DayzConfig, mod_name: str, server_side: bool) -> bool:

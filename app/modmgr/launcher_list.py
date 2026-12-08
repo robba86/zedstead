@@ -101,18 +101,22 @@ def _html_rows(text: str) -> list[tuple[str, str]]:
 
 
 def _text_rows(text: str) -> list[tuple[str, str]]:
-    """``(name, workshop id field)`` per ``name, id`` line. A first line whose
-    last field is not a number is a header (``name,id``) and is left out."""
+    """``(name, workshop id field)`` per ``name, id`` line. The first line with
+    content, after any ``#`` comments, is a header (``name,id``) and is left out
+    when its last field is not a number."""
     rows: list[tuple[str, str]] = []
-    for i, line in enumerate(text.splitlines()):
+    first = True
+    for line in text.splitlines():
         line = line.strip()
         if not line or line.startswith("#"):
             continue
         parts = _TEXT_FIELD_SPLIT.split(line)
         wid = _id_from(parts[-1])
         name = line[: len(line) - len(parts[-1])].rstrip(",;\t ").strip().strip('"\'').strip()
-        if i == 0 and not wid.isdigit() and not rows:
-            continue
+        if first:
+            first = False
+            if not wid.isdigit():
+                continue
         rows.append((" ".join(name.split()), wid))
     return rows
 

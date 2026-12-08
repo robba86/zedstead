@@ -89,6 +89,17 @@ def test_parse_reads_name_and_id_lines():
     assert parsed.skipped == ["Broken"]
 
 
+def test_a_header_after_comment_lines_is_left_out():
+    parsed = launcher_list.parse("# my server\n\n# second comment\nname,workshop_id\nAlpha, 1000000001\n")
+    assert [m.workshop_id for m in parsed.mods] == ["1000000001"]
+    assert parsed.skipped == []
+
+
+def test_only_the_first_content_line_can_be_a_header():
+    parsed = launcher_list.parse("Alpha, 1000000001\nname,workshop_id\n")
+    assert parsed.skipped == ["name"]
+
+
 def test_an_html_page_without_launcher_rows_is_not_read_as_text():
     with pytest.raises(launcher_list.LauncherListError):
         launcher_list.parse("<html><body>Alpha, 1000000001</body></html>")

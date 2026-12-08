@@ -611,27 +611,27 @@ def apply(config: DayzConfig, preview: AutoConfigPreview) -> dict:
 # ── Zedstead's library ──────────────────────────────────────────────────
 # Some mods ship items but no types.xml, and their Workshop page has no <type>
 # blocks either, so Auto configure can only guess. For a mod we have checked,
-# `app/data/mod_types/<workshop id>.xml` holds Zedstead's own entries in
+# the source registry (`app.modmgr.mod_sources`) has Zedstead's own entries in
 # Bohemia's Chernarus style (never the author's file: their terms may forbid a
 # copy). The merge fits them to a map without usage flags
-# (`app/xml/types_adapt.py`), so one file serves every map.
+# (`app/xml/types_adapt.py`), so one file serves every map. Since plans/96 the
+# file is offered with a preview, and added only on the admin's OK or with
+# loot_insight apply_and_notify (decision 12).
 
-LIBRARY_DIR = Path(__file__).resolve().parent.parent / "data" / "mod_types"
 _LIBRARY_RECORD = "library-applied.json"
 
 
 def library_file(workshop_id: str) -> Path | None:
-    """The library file for *workshop_id*, or None."""
-    if not workshop_id.isdigit():
-        return None
-    path = LIBRARY_DIR / f"{workshop_id}.xml"
-    return path if path.is_file() else None
+    """The library file for *workshop_id*, or None (`mod_sources.library_file`)."""
+    from app.modmgr.mod_sources import library_file as _library_file
+
+    return _library_file(workshop_id)
 
 
 def _applied_ids(manual_dir: Path) -> set[str] | None:
-    """The Workshop IDs whose library file was offered once, or None when the
-    record is there and unreadable: then nothing is created, since a file the
-    admin deleted would come back."""
+    """The Workshop IDs whose library file was added or declined once, or None
+    when the record is there and unreadable: then nothing is created, since a
+    file the admin deleted would come back."""
     from app.shared.json_utils import load_json
 
     path = manual_dir / _LIBRARY_RECORD
@@ -644,63 +644,148 @@ def _applied_ids(manual_dir: Path) -> set[str] | None:
     return {str(i) for i in data} if isinstance(data, list) else None
 
 
-def ensure_library_files(config: DayzConfig, *, log: Callable[[str], None] | None = None) -> list[str]:
-    """Give each installed mod that has a library file its manual types file,
-    once; the file ids created. Call it before the merge, which applies them.
-
-    Once per Workshop ID (`library-applied.json` in the manual store), so a
-    file the admin deletes stays deleted. A mod the admin already bound a
-    manual file to keeps theirs and gets none.
-    """
+def _record_applied(manual_dir: Path, applied: set[str]) -> None:
     import json
 
-    from app.modmgr import modlist
     from app.shared.json_utils import atomic_write_text
+
+    manual_dir.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(manual_dir / _LIBRARY_RECORD, json.dumps(sorted(applied), indent=2))
+
+
+def library_offers(config: DayzConfig) -> list[dict]:
+    """Each installed mod with a library file that was never added or declined:
+    ``{mod, workshop_id, file_id}``. A mod the admin bound a manual file to
+    keeps theirs and is recorded as offered, so it is never offered again.
+    Empty when the record is unreadable."""
+    from app.modmgr import modlist
     from app.xml import xml_manual
 
     manual_dir = config.paths.custom_xml_dir
     applied = _applied_ids(manual_dir)
     if applied is None:
-        if log:
-            log(f"Skipped Zedstead's mod types: {_LIBRARY_RECORD} cannot be read.")
         return []
     names, ids = modlist.installed_and_ids(config)
     links = xml_manual.load_files(manual_dir=manual_dir)
-    created: list[str] = []
-    recorded = False
+    offers: list[dict] = []
+    owned: set[str] = set()
     for name in names:
         workshop_id = ids.get(name, "")
-        path = library_file(workshop_id)
-        if path is None or workshop_id in applied:
+        if library_file(workshop_id) is None or workshop_id in applied:
             continue
-        applied.add(workshop_id)
-        recorded = True
         if any(
             xml_manual.mod_matches(link.get("mod", ""), name) or str(link.get("mod", "")).strip() == workshop_id
             for link in links
         ):
-            if log:
-                log(f"{name} has your own manual XML, so Zedstead's types for it were not added.")
+            owned.add(workshop_id)
             continue
         file_id = file_id_for(name)
         if xml_manual.get_file(file_id, manual_dir=manual_dir) is not None:
             continue
-        try:
-            xml_manual.create_file(
-                file_id, "types", path.read_text(encoding="utf-8"), manual_dir=manual_dir, mod=name,
-                note="Zedstead's types for a mod that ships none",
-            )
-        except xml_manual.ManualFileError as e:
-            applied.discard(workshop_id)  # offered again once the store is readable
-            if log:
-                log(f"Could not add Zedstead's types for {name}: {e}")
-            continue
-        created.append(file_id)
+        offers.append({"mod": name, "workshop_id": workshop_id, "file_id": file_id})
+    if owned:
+        _record_applied(manual_dir, applied | owned)
+    return offers
+
+
+def library_preview(config: DayzConfig, workshop_id: str) -> dict:
+    """What adding *workshop_id*'s library file would put in: its XML and, per
+    key, the loot points and what the setup asks for with it (plans/96 Result
+    3). A library file counts as shipped XML (decision 11), so it is shown,
+    never scaled."""
+    from app.maps import loot_map
+    from app.ops import loot_budget
+    from app.xml.xml_utils import get_mission_dir
+
+    offer = next((o for o in library_offers(config) if o["workshop_id"] == workshop_id), None)
+    if offer is None:
+        raise AutoConfigError(f"There is no offer of Zedstead's types for {workshop_id}.")
+    xml = library_file(workshop_id).read_text(encoding="utf-8")
+    out = {**offer, "xml": xml, "rows": [], "problem": "", "overlap_note": loot_budget.OVERLAP_NOTE}
+    mission_dir = get_mission_dir(config)
+    index = loot_map.index_for(mission_dir) if mission_dir is not None else None
+    if index is None or index.problem:
+        out["problem"] = index.problem if index else "no mission"
+        return out
+    infos = loot_budget.entries_from_xml(xml, mission_dir, f"@user:{offer['file_id']}")
+    out["rows"] = loot_budget.impact(
+        index, infos, settings=loot_budget.BalanceSettings.from_config(config),
+        auto_files=loot_budget.auto_file_ids(config.paths.custom_xml_dir),
+    )
+    return out
+
+
+def add_library_file(config: DayzConfig, workshop_id: str, *, log: Callable[[str], None] | None = None) -> str:
+    """Add *workshop_id*'s library file as its mod's manual types file and
+    record it, so it is offered once. Returns the file id. Does not apply it:
+    the caller merges or calls `xml_manual.apply_manual_file`. Raises
+    `AutoConfigError` when there is no such offer or the store refuses."""
+    from app.xml import xml_manual
+
+    manual_dir = config.paths.custom_xml_dir
+    offer = next((o for o in library_offers(config) if o["workshop_id"] == workshop_id), None)
+    applied = _applied_ids(manual_dir)
+    if offer is None or applied is None:
+        raise AutoConfigError(f"There is no offer of Zedstead's types for {workshop_id}.")
+    try:
+        xml_manual.create_file(
+            offer["file_id"], "types", library_file(workshop_id).read_text(encoding="utf-8"),
+            manual_dir=manual_dir, mod=offer["mod"], note="Zedstead's types for a mod that ships none",
+        )
+    except xml_manual.ManualFileError as e:
+        raise AutoConfigError(f"Could not add Zedstead's types for {offer['mod']}: {e}") from None
+    _record_applied(manual_dir, applied | {workshop_id})
+    if log:
+        log(f"Added Zedstead's types for {offer['mod']} as the manual file {offer['file_id']}. "
+            "Delete it on the Mod XML page to take it out again.")
+    return offer["file_id"]
+
+
+def decline_library_file(config: DayzConfig, workshop_id: str) -> None:
+    """Record *workshop_id*'s offer as declined, so it is never offered again
+    (`library-applied.json`). Raises `AutoConfigError` when the record is
+    unreadable."""
+    manual_dir = config.paths.custom_xml_dir
+    applied = _applied_ids(manual_dir)
+    if applied is None:
+        raise AutoConfigError(f"{_LIBRARY_RECORD} cannot be read, so the answer is not saved.")
+    _record_applied(manual_dir, applied | {str(workshop_id)})
+
+
+def ensure_library_files(
+    config: DayzConfig, *, log: Callable[[str], None] | None = None, unattended: bool = False,
+) -> list[str]:
+    """Offer or add Zedstead's types for each installed mod that has a library
+    file and was never offered (plans/96 decision 12); the file ids created.
+    Call it before the merge, which applies them.
+
+    With ``loot_insight`` ``apply_and_notify`` and a person present, each file
+    is added and logged. Otherwise, and always for an unattended run (``zsm
+    run`` with -y, a scheduled restart), each offer is only logged, nothing is
+    added, and the Mods page and the Doctor show it.
+    """
+    from app.ops.loot_budget import BalanceSettings
+
+    if _applied_ids(config.paths.custom_xml_dir) is None:
         if log:
-            log(f"Added Zedstead's types for {name} as the manual file {file_id}.")
-    if recorded:
-        manual_dir.mkdir(parents=True, exist_ok=True)
-        atomic_write_text(manual_dir / _LIBRARY_RECORD, json.dumps(sorted(applied), indent=2))
+            log(f"Skipped Zedstead's mod types: {_LIBRARY_RECORD} cannot be read.")
+        return []
+    offers = library_offers(config)
+    if not offers:
+        return []
+    if unattended or BalanceSettings.from_config(config).insight != "apply_and_notify":
+        if log:
+            for o in offers:
+                log(f"Zedstead has types for {o['mod']}, a mod that ships none. Nothing was added: "
+                    f"review the offer on the Mods page (Loot balance), or: zsm mods xml-library --add {o['workshop_id']}")
+        return []
+    created = []
+    for o in offers:
+        try:
+            created.append(add_library_file(config, o["workshop_id"], log=log))
+        except AutoConfigError as e:
+            if log:
+                log(str(e))
     return created
 
 

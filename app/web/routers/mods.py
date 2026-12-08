@@ -28,6 +28,7 @@ from app.web.deps import get_state, require_session
 from app.web.jobs import Job, JobConflictError, JobRunner, conflict_response
 from app.web.schemas import (
     ModAddRequest,
+    LibraryOfferRequest,
     LootRebalanceRequest,
     ModAutoConfigRequest,
     ModInstallRequest,
@@ -824,9 +825,10 @@ async def autoconfig_apply(
 
 @router.get("/loot-balance")
 async def loot_balance_status(state: WebState = Depends(get_state)) -> dict:
-    """The pending rebalance (``offer``, None when nothing would change) and
-    the last write that can be undone (``undo``)."""
-    from app.ops import loot_budget
+    """The pending rebalance (``offer``, None when nothing would change), the
+    offers of Zedstead's types (``library``) and the last write that can be
+    undone (``undo``)."""
+    from app.ops import loot_budget, mod_autoconfig
 
     config = state.config
     manual_dir = config.paths.custom_xml_dir
@@ -842,7 +844,14 @@ async def loot_balance_status(state: WebState = Depends(get_state)) -> dict:
             except ValueError as e:
                 problem = str(e)
         undo = loot_budget.last_undo(manual_dir=manual_dir)
-        return {"offer": offer, "problem": problem,
+        library = []
+        for o in mod_autoconfig.library_offers(config):
+            try:
+                library.append(mod_autoconfig.library_preview(config, o["workshop_id"]))
+            except (mod_autoconfig.AutoConfigError, OSError, ValueError) as e:
+                library.append({**o, "problem": str(e), "rows": [], "xml": ""})
+        return {"offer": offer, "problem": problem, "library": library,
+                "settings": loot_budget.BalanceSettings.from_config(config).to_dict(),
                 "undo": {"at": undo["at"], "summary": undo.get("summary", "")} if undo else None}
 
     return await asyncio.to_thread(_status)
@@ -864,6 +873,38 @@ async def loot_balance_apply(body: LootRebalanceRequest, state: WebState = Depen
     try:
         out = await asyncio.to_thread(_apply)
     except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
+    await state.hub.broadcast({"type": "configs_changed"})
+    return out
+
+
+@router.post("/loot-balance/library")
+async def loot_balance_library(body: LibraryOfferRequest, state: WebState = Depends(get_state)) -> dict:
+    """Add an offered library file and put it into the mission, or decline it
+    for good. An added file can be undone like a balance write."""
+    from app.modmgr.mods import get_current_mission
+    from app.ops import loot_budget, mod_autoconfig
+    from app.xml import xml_manual
+
+    state.jobs.refuse_while_busy()
+    config = state.config
+
+    def _answer() -> dict:
+        if not body.accept:
+            mod_autoconfig.decline_library_file(config, body.workshop_id)
+            return {"declined": body.workshop_id}
+        file_id = mod_autoconfig.add_library_file(config, body.workshop_id)
+        manual_dir = config.paths.custom_xml_dir
+        loot_budget.record_undo(manual_dir, {file_id: None}, f"Zedstead's types {file_id}")
+        mission = get_current_mission(config.server_cfg_path)
+        applied = bool(mission) and xml_manual.apply_manual_file(
+            config.server_dir_path, mission, file_id, manual_dir=manual_dir,
+        )
+        return {"file_id": file_id, "applied": applied}
+
+    try:
+        out = await asyncio.to_thread(_answer)
+    except mod_autoconfig.AutoConfigError as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
     await state.hub.broadcast({"type": "configs_changed"})
     return out

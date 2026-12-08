@@ -30,45 +30,23 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Callable
-from urllib.parse import quote
 
 from app.shared.zip_utils import save_capped
 
 
-@dataclass(frozen=True)
-class Repo:
-    """One public GitHub repository and the branch Zedstead reads."""
-
-    name: str  # "owner/repo"
-    branch: str = "main"
-
-    @property
-    def url(self) -> str:
-        """The repository page, shown to the admin as where the files came from."""
-        return f"https://github.com/{self.name}"
-
-    @property
-    def tree_url(self) -> str:
-        """GitHub's list of every file on the branch."""
-        return f"https://api.github.com/repos/{self.name}/git/trees/{self.branch}?recursive=1"
-
-    @property
-    def raw_base(self) -> str:
-        """The prefix of a file's raw download URL."""
-        return f"https://raw.githubusercontent.com/{self.name}/{self.branch}/"
-
-    def raw_url(self, path: str) -> str:
-        """The raw download URL of *path* in the repository."""
-        return self.raw_base + quote(path)
-
-
-TRADERPLUS = Repo("TheDmitri/TraderPlusV1")
-TOXICZONE = Repo("TheDmitri/ToxicZone")
+# The repositories and their paths live in the one source registry
+# (`app.modmgr.mod_sources`, plans/96); this module is the transport.
+from app.modmgr.mod_sources import (  # noqa: E402
+    TOXICZONE_REPO as TOXICZONE,
+    TRADERPLUS_CONFIG_FOLDER,
+    TRADERPLUS_REPO as TRADERPLUS,
+    Repo,
+)
 
 #: Shown to the admin as where the TraderPlus defaults came from.
 UPSTREAM_URL = TRADERPLUS.url
 #: The repo's copy of the mod's former ``ServerProfile/TraderPlus/TraderPlusConfig``.
-CONFIG_FOLDER = "serverProfileFiles/TraderPlus/TraderPlusConfig"
+CONFIG_FOLDER = TRADERPLUS_CONFIG_FOLDER
 TYPES_FILE_NAME = "traderplus_types.xml"
 
 _TIMEOUT = 30
@@ -183,14 +161,13 @@ class ModFiles:
 
 
 def _mod_files() -> dict[str, ModFiles]:
-    """``{workshop id: ModFiles}`` for every mod with a fallback."""
-    from app.modmgr.recommended_mods import TOXICZONE as TOXICZONE_ID
+    """``{workshop id: ModFiles}`` for every mod with a fallback: each
+    registry entry (`mod_sources`) with files to restore."""
+    from app.modmgr.mod_sources import sources
 
     return {
-        TOXICZONE_ID: ModFiles(TOXICZONE, (
-            "Xmls & Trader & Tools/types.xml",  # the XML merge links it
-            "Xmls & Trader & Tools/Trader.txt",  # zone_trader reads its prices
-        )),
+        wid: ModFiles(src.repo, src.restore)
+        for wid, src in sources().items() if src.repo is not None and src.restore
     }
 
 

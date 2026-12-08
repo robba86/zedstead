@@ -236,7 +236,9 @@ def _merge_xml_sync(ctx: PipelineContext) -> str:
     disabled = modlist.disabled(ctx.config)
     # What the undo puts back, never the first merge's `.backup` (xml_undo).
     keep_before_merge(ctx.config, mission)
-    ensure_library_files(ctx.config, log=ctx.emit)
+    # Only reports an offer: an update, a scheduled restart or `zsm run` adds
+    # no library file by itself (plans/96 decision 12).
+    ensure_library_files(ctx.config, log=ctx.emit, unattended=True)
     merge_economy_core(
         ctx.config.server_dir_path, mission,
         manual_dir=ctx.config.paths.custom_xml_dir, disabled_mods=disabled, log=ctx.emit,

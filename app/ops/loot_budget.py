@@ -627,6 +627,31 @@ def balance(
     )
 
 
+def impact(index: LootIndex, infos: list[TypeInfo], *, settings: BalanceSettings,
+           auto_files=frozenset()) -> list[dict]:
+    """Per key that *infos* use: the loot points, what the setup asks for, and
+    what *infos* add, as shipped XML that is shown and never scaled (a library
+    file, decision 11). ``over`` says whether the mods then pass the budget."""
+    tags = tag_mode(index)
+    need = demand(index, [], auto_files)
+    this: dict[Key, float] = {}
+    for info in infos:
+        if loot_map._never_placed(info) is not None:
+            continue
+        keys = item_keys(info, tags=tags)
+        for key in keys:
+            this[key] = this.get(key, 0.0) + info.nominal / len(keys)
+    rows = []
+    for key in sorted(this):
+        d = need.get(key, Demand())
+        cap = capacity_of(index, key, tags=tags)
+        budget = settings.percent / 100.0 * cap
+        row = KeyRow(key, cap, d.vanilla, d.shipped, d.auto, this[key], this[key], budget).to_dict()
+        row["over"] = d.shipped + d.auto + this[key] > budget
+        rows.append(row)
+    return rows
+
+
 def _authored_over(key_list, fixed, cap, share, need) -> bool:
     """Whether the author values and shipped XML in any of *key_list* go over
     the budget."""

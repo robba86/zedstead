@@ -991,3 +991,54 @@ def xml_rebalance(dry_run, ticked, undo):
         return
     out = loot_budget.apply_rebalance(config, result)
     console.print(f"Rescaled: {', '.join(out['written'])}. Undo: zsm mods xml-rebalance --undo", markup=False)
+
+
+@mods_group.command(name="xml-library")
+@click.option("--add", "add_id", metavar="WORKSHOP_ID", help="Add Zedstead's types for this mod.")
+@click.option("--decline", "decline_id", metavar="WORKSHOP_ID", help="Never offer them again.")
+def xml_library(add_id, decline_id):
+    """Zedstead's types for installed mods that ship none: list, add or decline.
+
+    Nothing is added without you: an update or a scheduled restart only
+    reports the offer. A declined offer stays declined.
+    """
+    from app.modmgr.mods import get_current_mission
+    from app.ops import loot_budget, mod_autoconfig
+    from app.xml import xml_manual
+
+    config = DayzConfig.load()
+    try:
+        if decline_id:
+            mod_autoconfig.decline_library_file(config, decline_id)
+            console.print(f"Declined: {decline_id} is not offered again.", markup=False)
+            return
+        if add_id:
+            file_id = mod_autoconfig.add_library_file(config, add_id)
+            manual_dir = config.paths.custom_xml_dir
+            loot_budget.record_undo(manual_dir, {file_id: None}, f"Zedstead's types {file_id}")
+            mission = get_current_mission(config.server_cfg_path)
+            applied = bool(mission) and xml_manual.apply_manual_file(
+                config.server_dir_path, mission, file_id, manual_dir=manual_dir,
+            )
+            state = "applied to the mission" if applied else "stored, not applied"
+            console.print(f"Manual file {file_id}: {state}. Undo: zsm mods xml-rebalance --undo", markup=False)
+            return
+        offers = mod_autoconfig.library_offers(config)
+        if not offers:
+            console.print("No offer: every mod with Zedstead's types has them, or you declined them.", markup=False)
+            return
+        for o in offers:
+            preview = mod_autoconfig.library_preview(config, o["workshop_id"])
+            console.print(f"{o['mod']} ({o['workshop_id']}): Zedstead's types, file {o['file_id']}", markup=False)
+            for row in preview["rows"]:
+                flag = " over the budget" if row["over"] else ""
+                console.print(
+                    f"  {row['label']}: {row['capacity']} points, vanilla {row['vanilla']}, shipped "
+                    f"{row['shipped']}, auto {row['other_auto']}, this file {row['after']} "
+                    f"(budget {row['budget']}){flag}", markup=False,
+                )
+            if preview["problem"]:
+                console.print(f"  No loot points shown: {preview['problem']}", markup=False)
+        console.print(loot_budget.OVERLAP_NOTE, style="dim", markup=False)
+    except mod_autoconfig.AutoConfigError as e:
+        raise click.ClickException(str(e)) from None

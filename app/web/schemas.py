@@ -174,6 +174,13 @@ class ModAutoConfigRequest(BaseModel):
     save_override: bool = False
 
 
+class LibraryOfferRequest(BaseModel):
+    """The answer to an offer of Zedstead's types for a mod (plans/96 decision 12)."""
+
+    workshop_id: str
+    accept: bool
+
+
 class LootRebalanceRequest(BaseModel):
     """The rebalance offer's Apply: the edited auto files the admin ticked."""
 

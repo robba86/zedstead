@@ -210,7 +210,7 @@ def _xml_pipeline(config: DayzConfig, ni: bool) -> bool:
         def _line(line: str) -> None:
             console.print(f"  {line}", markup=False)
 
-        ensure_library_files(config, log=_line)
+        ensure_library_files(config, log=_line, unattended=ni)
         merge_economy_core(
             config.server_dir_path, mission, manual_dir=manual_dir, disabled_mods=_disabled,
         )

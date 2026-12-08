@@ -268,3 +268,199 @@ def test_auto_file_ids_reads_the_note(tmp_path):
     xml_manual.create_file("auto-lib", "types", "<types/>", manual_dir=manual,
                            note="Zedstead's types for a mod that ships none")
     assert lb.auto_file_ids(manual) == {"auto-a"}
+
+
+# ── Balancer (step 2) ────────────────────────────────────────────────────
+
+import xml.etree.ElementTree as ET  # noqa: E402
+
+
+@pytest.fixture()
+def big(mission: Path) -> Path:
+    """The same mission with 100 barracks: Military / weapons holds 501."""
+    rows = "".join(f'<group name="Land_Barracks" pos="{i * 10} 1 1" a="0"/>' for i in range(100))
+    (mission / "mapgrouppos.xml").write_text(f'<map>{rows}<group name="Land_Tent" pos="9 1 9" a="0"/></map>')
+    return mission
+
+
+def _file(file_id: str, *items, authored=()) -> lb.AutoFile:
+    xml = "".join(
+        f'<type name="{name}"><nominal>{nom}</nominal><min>{mn}</min>'
+        f'<category name="weapons"/>' + "".join(f'<usage name="{u}"/>' for u in usages) + "</type>"
+        for name, nom, mn, usages in items
+    )
+    return lb.AutoFile(file_id=file_id, mod=f"@{file_id}", root=ET.fromstring(f"<types>{xml}</types>"),
+                       authored=frozenset(authored))
+
+
+def _run(mission, files, **settings):
+    return lb.balance(files, loot_map.index_for(mission), lb.BalanceSettings(**settings), mission_dir=mission)
+
+
+def _values(result, file_id):
+    root = ET.fromstring(result.xml[file_id].split("?>", 1)[1])
+    return {el.get("name"): (int(el.findtext("nominal")), int(el.findtext("min"))) for el in root.iter("type")}
+
+
+def test_shared_budget_scales_the_auto_file_into_the_room_left(big):
+    # Budget 25 % of 501 = 125.25, minus 7 shipped (Fox_Gun 2, auto-fox 5
+    # counted as shipped here) = 118.25 for 200 wanted.
+    result = _run(big, [_file("auto-a", ("A_Gun", 100, 50, ["Military"]), ("A_Pistol", 100, 50, ["Military"]))])
+    assert _values(result, "auto-a") == {"A_Gun": (59, 30), "A_Pistol": (59, 30)}
+    assert {c.name for c in result.changes} == {"A_Gun", "A_Pistol"}
+    assert "Military / weapons" in result.changes[0].reason
+    row = result.rows[0].to_dict()
+    assert row["capacity"] == 501 and row["before"] == 200 and row["after"] == 118
+    assert result.writes
+
+
+def test_shared_budget_splits_the_room_between_mods_by_items_and_weight(big):
+    a = _file("auto-a", ("A_Gun", 100, 50, ["Military"]))
+    b = _file("auto-b", ("B_Gun", 100, 50, ["Military"]))
+    b.weight = 0.2
+    result = _run(big, [a, b])
+    assert _values(result, "auto-a")["A_Gun"][0] == 98
+    assert _values(result, "auto-b")["B_Gun"][0] == 19
+
+
+def test_nothing_changes_under_the_budget(big):
+    result = _run(big, [_file("auto-a", ("A_Gun", 10, 5, ["Military"]))])
+    assert result.changes == [] and not result.writes
+
+
+def test_other_auto_files_take_their_room_first(big):
+    result = lb.balance(
+        [_file("auto-a", ("A_Gun", 200, 100, ["Military"]))], loot_map.index_for(big),
+        lb.BalanceSettings(), mission_dir=big, auto_files={"auto-fox"},
+    )
+    assert result.rows[0].other_auto == 5 and result.rows[0].shipped == 2
+    assert _values(result, "auto-a")["A_Gun"][0] == 118
+
+
+def test_shipped_mods_over_the_budget_are_named_and_auto_gets_the_floor(mission):
+    result = _run(mission, [_file("auto-a", ("A_Gun", 30, 10, ["Military"]))], percent=40)
+    assert _values(result, "auto-a")["A_Gun"] == (1, 1)
+    over = result.shipped_over[0]
+    assert over["label"] == "Military / weapons" and over["shipped"] == 7
+    assert any("Fox" in m for m in over["mods"])
+
+
+def test_per_mod_gives_each_mod_the_whole_share(big):
+    a = _file("auto-a", ("A_Gun", 200, 100, ["Military"]))
+    b = _file("auto-b", ("B_Gun", 200, 100, ["Military"]))
+    result = _run(big, [a, b], mode="per_mod")
+    assert _values(result, "auto-a")["A_Gun"][0] == 125
+    assert _values(result, "auto-b")["B_Gun"][0] == 125
+
+
+def test_vanilla_density_changes_nothing(big):
+    result = _run(big, [_file("auto-a", ("A_Gun", 900, 100, ["Military"]))], mode="vanilla_density")
+    assert result.changes == []
+
+
+def test_report_only_lists_the_changes_and_writes_nothing(big):
+    result = _run(big, [_file("auto-a", ("A_Gun", 900, 100, ["Military"]))], scope="report_only")
+    assert result.changes and not result.writes
+
+
+def test_raise_vanilla_keeps_the_mod_and_raises_vanilla_in_its_own_file(big):
+    result = _run(big, [_file("auto-a", ("A_Gun", 200, 100, ["Military"]))], scope="raise_vanilla")
+    assert result.changes == []
+    raised = {c.name: c.nominal for c in result.vanilla_raise}
+    # Mods ask 207; at 25 % vanilla should ask 621 instead of 8: x77.6.
+    assert raised["Rifle"] == (6, 466)
+    assert "Coat" not in raised  # Military / clothes is not over
+    assert 'name="Rifle"' in result.vanilla_xml and lb.VANILLA_FILE_ID == result.vanilla_raise[0].file_id
+    assert (big / "db" / "types.xml").read_text() == TYPES
+
+
+def test_author_values_are_kept_and_warned_or_scaled(big):
+    items = [("A_Gun", 200, 100, ["Military"]), ("A_Mag", 200, 100, ["Military"])]
+    kept = _run(big, [_file("auto-a", *items, authored=["A_Gun"])])
+    assert _values(kept, "auto-a")["A_Gun"] == (200, 100)
+    assert [o["name"] for o in kept.over_budget] == ["A_Gun"]
+    # The author's 200 used the room, so A_Mag gets the floor.
+    assert _values(kept, "auto-a")["A_Mag"] == (1, 1)
+
+    scaled = _run(big, [_file("auto-a", *items, authored=["A_Gun"])], author_values="scale")
+    gun = next(c for c in scaled.changes if c.name == "A_Gun")
+    assert gun.nominal == (200, 59) and "author" in gun.reason
+    assert scaled.over_budget == []
+
+
+def test_an_item_with_two_usages_takes_the_tighter_key(big):
+    result = _run(big, [_file("auto-a", ("A_Bow", 40, 20, ["Military", "Hunting"]))])
+    # Hunting holds 1 point and vanilla already asks 2: the floor.
+    assert _values(result, "auto-a")["A_Bow"] == (1, 1)
+
+
+@pytest.mark.parametrize("nominal,min_,factor,expected", [
+    (10, 8, 0.5, (5, 4)), (10, 0, 0.01, (1, 0)), (3, 3, 0.1, (1, 1)), (0, 0, 0.5, (0, 0)), (10, 10, 0.55, (5, 5)),
+])
+def test_scaling_keeps_min_at_most_nominal_and_a_spawning_item_at_one(nominal, min_, factor, expected):
+    assert lb._scaled(nominal, min_, factor) == expected
+
+
+def test_settings_from_config_take_a_valid_override_only():
+    class Cfg:
+        loot_balance_mode = "per_mod"
+        loot_budget_percent = "40"
+
+    s = lb.BalanceSettings.from_config(Cfg(), {"percent": "15", "mode": "nonsense", "scope": "report_only"})
+    assert (s.mode, s.percent, s.scope, s.author_values) == ("per_mod", 15, "report_only", "keep_and_warn")
+
+
+# ── rebalance_all ────────────────────────────────────────────────────────
+
+
+def _config_on(mission: Path, monkeypatch):
+    from app.shared.config import DayzConfig
+    from app.xml import xml_utils
+
+    config = DayzConfig()
+    monkeypatch.setattr(xml_utils, "get_mission_dir", lambda config=None: mission)
+    return config
+
+
+def _write_auto(config, file_id, xml, *, edited=False):
+    from app.xml import xml_manual
+
+    manual = config.paths.custom_xml_dir
+    xml_manual.create_file(file_id, "types", xml, manual_dir=manual, mod=f"@{file_id}", note="Auto configure (pbo)")
+    xml_manual.update_file(file_id, manual_dir=manual, written_sha256=lb.content_hash(xml))
+    lb.save_base(file_id, ET.fromstring(xml), [], manual_dir=manual)
+    if edited:
+        xml_manual.file_content_path(file_id, manual_dir=manual).write_text(xml.replace("200", "150"))
+
+
+GUN = ('<types><type name="{n}"><nominal>200</nominal><min>100</min><category name="weapons"/>'
+       '<usage name="Military"/></type></types>')
+
+
+def test_rebalance_all_skips_an_edited_file_unless_it_is_ticked(big, monkeypatch):
+    config = _config_on(big, monkeypatch)
+    _write_auto(config, "auto-a", GUN.format(n="A_Gun"))
+    _write_auto(config, "auto-b", GUN.format(n="B_Gun"), edited=True)
+    result = lb.rebalance_all(config)
+    assert result.edited == ["auto-b"] and set(result.xml) == {"auto-a"}
+    ticked = lb.rebalance_all(config, ticked={"auto-b"})
+    assert ticked.edited == [] and set(ticked.xml) == {"auto-a", "auto-b"}
+
+
+def test_rebalance_starts_from_the_base_values(big, monkeypatch):
+    from app.xml import xml_manual
+
+    config = _config_on(big, monkeypatch)
+    _write_auto(config, "auto-a", GUN.format(n="A_Gun"))
+    first = lb.rebalance_all(config)
+    scaled = first.xml["auto-a"]
+    manual = config.paths.custom_xml_dir
+    xml_manual.update_file("auto-a", manual_dir=manual, content=scaled, written_sha256=lb.content_hash(scaled))
+    again = lb.rebalance_all(config)
+    assert again.xml["auto-a"] == scaled
+    assert again.changes[0].nominal == (200, 118)
+
+
+def test_a_file_written_before_the_hash_counts_as_edited():
+    assert lb.is_edited({}, "<types/>")
+    assert not lb.is_edited({"written_sha256": lb.content_hash("<types/>")}, "<types/>")

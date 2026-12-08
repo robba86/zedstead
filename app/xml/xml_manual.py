@@ -357,7 +357,9 @@ def update_file(file_id: str, *, manual_dir: Path, content: str | None = None, *
     if content is not None:
         atomic_write_text(file_content_path(file_id, manual_dir=manual_dir), content)
 
-    for key in ("mod", "terrain", "enabled", "note"):
+    # written_sha256: what Zedstead last wrote into an Auto configure file, so
+    # a rebalance can tell the admin's edit from its own (plans/96 decision 10).
+    for key in ("mod", "terrain", "enabled", "note", "written_sha256"):
         if key in fields:
             link[key] = fields[key]
     if "kind" in fields or "target" in fields:

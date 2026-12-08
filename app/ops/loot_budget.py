@@ -102,7 +102,9 @@ def capacity_of(index: LootIndex, key: Key, *, tags: bool | None = None) -> int:
 
     Per building kind that the key's items can spawn in: the sum of
     `_container_cap` over the containers that take them, capped by the group's
-    ``lootmax``, times the number of such buildings on the map.
+    ``lootmax``, times the number of such buildings on the map. The count is
+    `LootIndex.positions`' cells, so two buildings of one kind within 5 m
+    (`building_map.CELL_METRES`) count once.
     """
     tags = tag_mode(index) if tags is None else tags
     probe = _probe(key, tags)
@@ -247,3 +249,557 @@ def auto_file_ids(manual_dir: Path) -> set[str]:
         str(row.get("id", "")) for row in rows
         if str(row.get("note", "")).startswith(AUTO_NOTE_PREFIX)
     }
+
+
+# ── Settings ─────────────────────────────────────────────────────────────
+
+MODES = ("shared_budget", "per_mod", "vanilla_density")
+PERCENTS = ("15", "25", "40")
+SCOPES = ("mod_only", "raise_vanilla", "report_only")
+QUESTIONS = ("automatic", "one_question", "sliders")
+INSIGHTS = ("preview", "apply_and_notify", "ask_each_run")
+AUTHOR_VALUES = ("keep_and_warn", "scale")
+
+#: `one_question`'s answers and their weights (plans/96 decision 14, assumed).
+RARITY_WEIGHTS = {"common": 1.0, "uncommon": 0.5, "rare": 0.2}
+
+
+@dataclass(frozen=True)
+class BalanceSettings:
+    """Decisions 2 to 7 of plans/96 for one balance: the instance's values
+    (`DayzConfig`'s ``loot_*`` fields), with a mod's override on top."""
+
+    mode: str = "shared_budget"
+    percent: int = 25
+    scope: str = "mod_only"
+    questions: str = "automatic"
+    insight: str = "preview"
+    author_values: str = "keep_and_warn"
+
+    @classmethod
+    def from_config(cls, config, override: dict | None = None) -> "BalanceSettings":
+        """The instance's settings, each replaced by *override*'s value when
+        that value is one of the setting's choices. An unknown value keeps the
+        instance's, so a hand-edited overrides file cannot break a preview."""
+        values = {
+            "mode": getattr(config, "loot_balance_mode", cls.mode),
+            "percent": getattr(config, "loot_budget_percent", str(cls.percent)),
+            "scope": getattr(config, "loot_balance_scope", cls.scope),
+            "questions": getattr(config, "loot_questions", cls.questions),
+            "insight": getattr(config, "loot_insight", cls.insight),
+            "author_values": getattr(config, "loot_author_values", cls.author_values),
+        }
+        choices = {
+            "mode": MODES, "percent": PERCENTS, "scope": SCOPES, "questions": QUESTIONS,
+            "insight": INSIGHTS, "author_values": AUTHOR_VALUES,
+        }
+        for key, value in (override or {}).items():
+            if key in choices and str(value) in choices[key]:
+                values[key] = str(value)
+        for key, allowed in choices.items():
+            if str(values[key]) not in allowed:
+                values[key] = str(getattr(cls, key))
+        return cls(**{**values, "percent": int(values["percent"])})
+
+    def to_dict(self) -> dict:
+        return {
+            "mode": self.mode, "percent": self.percent, "scope": self.scope,
+            "questions": self.questions, "insight": self.insight,
+            "author_values": self.author_values,
+        }
+
+
+# ── Balancer ─────────────────────────────────────────────────────────────
+
+
+@dataclass
+class AutoFile:
+    """One Auto configure file to balance: its ``<types>`` root, changed in
+    place by `balance`.
+
+    *authored* are the classes whose values came from the author's Workshop
+    description (decision 7). *weight* is the mod's weight (`one_question`)
+    and *category_weights* one per category (`sliders`); 1 when unset. *base*
+    holds each class's values before any balance, ``{name: (nominal, min)}``,
+    so a rebalance starts from them and never shrinks a file twice.
+    """
+
+    file_id: str
+    mod: str
+    root: "ET.Element"
+    authored: frozenset[str] = frozenset()
+    weight: float = 1.0
+    category_weights: dict[str, float] | None = None
+    base: dict[str, tuple[int, int]] | None = None
+
+
+@dataclass
+class Change:
+    """One entry the balance changes, with why (decision 9)."""
+
+    file_id: str
+    mod: str
+    name: str
+    nominal: tuple[int, int]
+    min: tuple[int, int]
+    reason: str
+
+    def to_dict(self) -> dict:
+        return {
+            "file_id": self.file_id, "mod": self.mod, "name": self.name,
+            "nominal_old": self.nominal[0], "nominal_new": self.nominal[1],
+            "min_old": self.min[0], "min_new": self.min[1], "reason": self.reason,
+        }
+
+
+@dataclass
+class KeyRow:
+    """One key of the preview's table (Result for the admin 1)."""
+
+    key: Key
+    capacity: int
+    vanilla: float
+    shipped: float
+    other_auto: float
+    before: float
+    after: float
+    budget: float
+
+    def to_dict(self) -> dict:
+        return {
+            "key": list(self.key), "label": key_label(self.key), "capacity": self.capacity,
+            "vanilla": round(self.vanilla), "shipped": round(self.shipped),
+            "other_auto": round(self.other_auto), "before": round(self.before),
+            "after": round(self.after), "budget": round(self.budget),
+        }
+
+
+@dataclass
+class BalanceResult:
+    """What a balance changes and why. Nothing is written by `balance`: the
+    caller writes ``xml`` per file (and ``vanilla_xml``) unless ``scope`` is
+    ``report_only``."""
+
+    settings: BalanceSettings
+    changes: list[Change]
+    rows: list[KeyRow]
+    xml: dict[str, str]
+    #: The vanilla raise of `raise_vanilla`, for the manual file `VANILLA_FILE_ID`.
+    vanilla_raise: list[Change]
+    vanilla_xml: str
+    #: Author values kept over the budget: {file_id, mod, name, key, nominal}.
+    over_budget: list[dict]
+    #: Keys where shipped XML alone uses the budget: {key, label, shipped, budget, mods}.
+    shipped_over: list[dict]
+    #: Auto files left alone because the admin edited them (rebalance only).
+    edited: list[str]
+
+    @property
+    def writes(self) -> bool:
+        """Whether applying this result writes anything."""
+        return self.settings.scope != "report_only" and bool(self.changes or self.vanilla_raise)
+
+    def to_dict(self) -> dict:
+        return {
+            "settings": self.settings.to_dict(),
+            "changes": [c.to_dict() for c in self.changes],
+            "rows": [r.to_dict() for r in self.rows],
+            "vanilla_raise": [c.to_dict() for c in self.vanilla_raise],
+            "over_budget": self.over_budget,
+            "shipped_over": self.shipped_over,
+            "edited": self.edited,
+            "writes": self.writes,
+            "overlap_note": OVERLAP_NOTE,
+        }
+
+
+#: What every surface says about the numbers (module docstring).
+OVERLAP_NOTE = (
+    "Loot points are counted per usage and category. A container that takes "
+    "several categories counts in each, so the rows overlap. Value tiers are "
+    "not checked, so each capacity is an upper bound."
+)
+
+
+def _int_child(el, tag: str) -> int:
+    try:
+        return int((el.findtext(tag) or "0").strip())
+    except ValueError:
+        return 0
+
+
+def _set_child(el, tag: str, value: int) -> None:
+    import xml.etree.ElementTree as ET
+
+    child = el.find(tag)
+    if child is None:
+        child = ET.SubElement(el, tag)
+    child.text = str(value)
+
+
+def _scaled(nominal: int, min_: int, factor: float) -> tuple[int, int]:
+    """*nominal* and *min* times *factor*: an item that spawned keeps nominal
+    1 at least, and min stays at most nominal."""
+    if nominal <= 0:
+        return nominal, min_
+    new_nominal = max(1, int(nominal * factor))
+    new_min = max(1 if min_ > 0 else 0, round(min_ * factor))
+    return new_nominal, min(new_min, new_nominal)
+
+
+def _render(root) -> str:
+    import copy
+    import xml.etree.ElementTree as ET
+
+    out = copy.deepcopy(root)
+    ET.indent(out, space="\t")
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>\n' + ET.tostring(out, encoding="unicode") + "\n"
+
+
+def _shipped_owners(index: LootIndex, key: Key, auto_files) -> list[str]:
+    """The labels of the shipped owners whose items ask for points in *key*."""
+    tags = tag_mode(index)
+    owners = {
+        item.owner for item in index.types.values()
+        if loot_map._never_placed(item) is None
+        and owner_kind(item.owner, auto_files) == SHIPPED
+        and key in item_keys(item, tags=tags)
+    }
+    return sorted(loot_map.label_of(o) for o in owners)
+
+
+def balance(
+    files: list[AutoFile],
+    index: LootIndex,
+    settings: BalanceSettings,
+    *,
+    mission_dir: Path,
+    auto_files: set[str] | frozenset[str] = frozenset(),
+) -> BalanceResult:
+    """Scale the nominal and min of *files*' entries so that the mode's cap
+    holds per key (plans/96 step 2), and say why for each change.
+
+    *auto_files* names every Auto configure file in the mission; the ones not
+    in *files* keep their values and take their share of the room first.
+    Each file's root is changed in place and rendered into ``xml``.
+    """
+    import xml.etree.ElementTree as ET
+
+    tags = tag_mode(index)
+    ids = {f.file_id for f in files}
+    all_auto = set(auto_files) | ids
+
+    # Each file's entries as the CE reads them, starting from their base values.
+    per_file: list[tuple[AutoFile, list[tuple[ET.Element, TypeInfo, int, int]]]] = []
+    extra: list[TypeInfo] = []
+    for f in files:
+        elements = {el.get("name", "").lower(): el for el in f.root.iter("type")}
+        for name, (nom, mn) in (f.base or {}).items():
+            el = elements.get(name.lower())
+            if el is not None:
+                _set_child(el, "nominal", nom)
+                _set_child(el, "min", mn)
+        infos = entries_from_xml(ET.tostring(f.root, encoding="unicode"), mission_dir, f"@user:{f.file_id}")
+        rows = []
+        for info in infos:
+            el = elements.get(info.name.lower())
+            if el is None:
+                continue
+            rows.append((el, info, _int_child(el, "nominal"), _int_child(el, "min")))
+            extra.append(info)
+        per_file.append((f, rows))
+
+    need = demand(index, extra, all_auto)
+    # This balance's own files, per key: wanted nominal and weight, split
+    # into author values (kept under keep_and_warn) and the rest.
+    keys: set[Key] = set()
+    want: dict[tuple[str, Key], float] = {}
+    weight: dict[tuple[str, Key], float] = {}
+    fixed: dict[Key, float] = {}
+    keep_authored = settings.author_values == "keep_and_warn"
+    for f, rows in per_file:
+        for el, info, nom, _ in rows:
+            if loot_map._never_placed(info) is not None:
+                continue
+            item_k = item_keys(info, tags=tags)
+            for key in item_k:
+                keys.add(key)
+                share = nom / len(item_k)
+                if keep_authored and info.name in f.authored:
+                    fixed[key] = fixed.get(key, 0.0) + share
+                    continue
+                want[(f.file_id, key)] = want.get((f.file_id, key), 0.0) + share
+                w = f.weight * (f.category_weights or {}).get(info.category, 1.0)
+                weight[(f.file_id, key)] = weight.get((f.file_id, key), 0.0) + w / len(item_k)
+
+    cap = {key: capacity_of(index, key, tags=tags) for key in keys}
+    share = settings.percent / 100.0
+    factor: dict[tuple[str, Key], float] = {}
+    shipped_over: list[dict] = []
+    raise_keys: dict[Key, float] = {}
+    for key in sorted(keys):
+        d = need.get(key, Demand())
+        own = sum(v for (fid, k), v in want.items() if k == key) + fixed.get(key, 0.0)
+        other_auto = d.auto - own
+        if settings.mode == "per_mod":
+            for f, _ in per_file:
+                wanted = want.get((f.file_id, key), 0.0)
+                if wanted > 0:
+                    factor[(f.file_id, key)] = min(1.0, share * cap[key] / wanted)
+            continue
+        if settings.mode != "shared_budget":
+            continue
+        budget = share * cap[key]
+        room = budget - d.shipped - max(other_auto, 0.0) - fixed.get(key, 0.0)
+        if d.shipped >= budget and d.shipped > 0:
+            shipped_over.append({
+                "key": list(key), "label": key_label(key), "shipped": round(d.shipped),
+                "budget": round(budget), "mods": _shipped_owners(index, key, all_auto),
+            })
+        total_want = sum(v for (fid, k), v in want.items() if k == key)
+        if total_want <= max(room, 0.0):
+            continue
+        if settings.scope == "raise_vanilla":
+            raise_keys[key] = total_want
+            continue
+        total_weight = sum(v for (fid, k), v in weight.items() if k == key) or 1.0
+        for f, _ in per_file:
+            wanted = want.get((f.file_id, key), 0.0)
+            if wanted <= 0:
+                continue
+            alloc = max(room, 0.0) * weight.get((f.file_id, key), 0.0) / total_weight
+            factor[(f.file_id, key)] = min(1.0, alloc / wanted)
+
+    changes: list[Change] = []
+    over_budget: list[dict] = []
+    after: dict[Key, float] = {}
+    for f, rows in per_file:
+        for el, info, nom, mn in rows:
+            item_k = item_keys(info, tags=tags)
+            f_item = min((factor.get((f.file_id, k), 1.0) for k in item_k), default=1.0)
+            authored = info.name in f.authored
+            if authored and keep_authored:
+                if _authored_over(item_k, fixed, cap, share, need):
+                    over_budget.append({
+                        "file_id": f.file_id, "mod": f.mod, "name": info.name,
+                        "key": key_label(item_k[0]), "nominal": nom,
+                    })
+                f_item = 1.0
+            new_nom, new_min = _scaled(nom, mn, f_item) if f_item < 1.0 else (nom, mn)
+            _set_child(el, "nominal", new_nom)
+            _set_child(el, "min", new_min)
+            for key in item_k:
+                after[key] = after.get(key, 0.0) + (new_nom / len(item_k) if loot_map._never_placed(info) is None else 0)
+            if (new_nom, new_min) != (nom, mn):
+                reason = (
+                    f"{settings.mode.replace('_', ' ')} {settings.percent} % of "
+                    f"{', '.join(key_label(k) for k in item_k)}"
+                )
+                if authored:
+                    reason += " (author's value scaled)"
+                changes.append(Change(f.file_id, f.mod, info.name, (nom, new_nom), (mn, new_min), reason))
+
+    vanilla_raise, vanilla_xml = _vanilla_raise(index, mission_dir, raise_keys, need, share, all_auto)
+
+    rows_out = []
+    for key in sorted(keys):
+        d = need.get(key, Demand())
+        own_before = sum(v for (fid, k), v in want.items() if k == key) + fixed.get(key, 0.0)
+        rows_out.append(KeyRow(
+            key=key, capacity=cap[key], vanilla=d.vanilla, shipped=d.shipped,
+            other_auto=max(d.auto - own_before, 0.0), before=own_before,
+            after=after.get(key, 0.0), budget=share * cap[key],
+        ))
+
+    return BalanceResult(
+        settings=settings, changes=changes, rows=rows_out,
+        xml={f.file_id: _render(f.root) for f, _ in per_file},
+        vanilla_raise=vanilla_raise, vanilla_xml=vanilla_xml,
+        over_budget=over_budget, shipped_over=shipped_over, edited=[],
+    )
+
+
+def _authored_over(key_list, fixed, cap, share, need) -> bool:
+    """Whether the author values and shipped XML in any of *key_list* go over
+    the budget."""
+    for key in key_list:
+        d = need.get(key, Demand())
+        if fixed.get(key, 0.0) + d.shipped > share * cap.get(key, 0):
+            return True
+    return False
+
+
+def _vanilla_raise(index, mission_dir, raise_keys, need, share, auto_files) -> tuple[list[Change], str]:
+    """`raise_vanilla`: the mod keeps its values, and the vanilla items of each
+    key in *raise_keys* are raised so that the mods' nominal is the budget's
+    share of the key's nominal again (plans/96 decision 17, assumed). Returns
+    the changes and the XML of the manual file `VANILLA_FILE_ID`, "" for none.
+    The admin's ``db/types.xml`` is never written."""
+    import copy
+    import xml.etree.ElementTree as ET
+
+    if not raise_keys:
+        return [], ""
+    tags = tag_mode(index)
+    factors: dict[Key, float] = {}
+    for key, own in raise_keys.items():
+        d = need.get(key, Demand())
+        mods = d.shipped + d.auto
+        target_vanilla = mods / share - mods if share > 0 else d.vanilla
+        if d.vanilla > 0 and target_vanilla > d.vanilla:
+            factors[key] = target_vanilla / d.vanilla
+    from app.xml.types_xml import parse_types_file
+
+    elements: dict[str, ET.Element] = {}
+    try:
+        for entry in parse_types_file(mission_dir / "db" / "types.xml").entries:
+            elements.setdefault(entry.name.lower(), entry.element)
+    except (OSError, ET.ParseError, ValueError):
+        return [], ""
+    changes: list[Change] = []
+    out = ET.Element("types")
+    for name, item in sorted(index.types.items()):
+        if owner_kind(item.owner, auto_files) != VANILLA or loot_map._never_placed(item) is not None:
+            continue
+        f = max((factors.get(k, 1.0) for k in item_keys(item, tags=tags)), default=1.0)
+        el = elements.get(name)
+        if f <= 1.0 or el is None:
+            continue
+        el = copy.deepcopy(el)
+        nom, mn = _int_child(el, "nominal"), _int_child(el, "min")
+        new_nom, new_min = max(nom, round(nom * f)), max(mn, round(mn * f))
+        if new_nom == nom:
+            continue
+        _set_child(el, "nominal", new_nom)
+        _set_child(el, "min", min(new_min, new_nom))
+        out.append(el)
+        changes.append(Change(
+            VANILLA_FILE_ID, "", item.name, (nom, new_nom), (mn, min(new_min, new_nom)),
+            "raise vanilla: keeps the vanilla share of "
+            + ", ".join(key_label(k) for k in item_keys(item, tags=tags) if k in factors),
+        ))
+    return changes, (_render(out) if changes else "")
+
+
+# ── Rebalance every auto file ────────────────────────────────────────────
+#
+# Each Auto configure file keeps, in `BASE_FILE` beside files.json, the values
+# it had before any balance and the classes whose values are the author's. A
+# rebalance starts from those, so a file is never shrunk twice, and a mod
+# removed later gives its room back. The row in files.json carries the sha256
+# of what Zedstead last wrote (`written_sha256`): content with another hash
+# was edited by the admin and is left alone unless the admin ticks it
+# (decision 10).
+
+BASE_FILE = "loot-base.json"
+
+
+def content_hash(text: str) -> str:
+    """The sha256 Zedstead stores for a file it wrote."""
+    import hashlib
+
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def load_base(*, manual_dir: Path) -> dict[str, dict]:
+    """``{file_id: {"entries": {name: [nominal, min]}, "authored": [name]}}``.
+    Missing or unreadable reads as empty: the files' current values are then
+    the base."""
+    from app.shared.json_utils import load_json
+
+    path = manual_dir / BASE_FILE
+    try:
+        data = load_json(path) if path.exists() else {}
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save_base(file_id: str, root, authored, *, manual_dir: Path) -> None:
+    """Record *root*'s current values as *file_id*'s base, before a balance
+    changes them. Written through `atomic_write_text`."""
+    import json
+
+    from app.shared.json_utils import atomic_write_text
+
+    data = load_base(manual_dir=manual_dir)
+    data[file_id] = {
+        "entries": {
+            el.get("name", ""): [_int_child(el, "nominal"), _int_child(el, "min")]
+            for el in root.iter("type") if el.get("name")
+        },
+        "authored": sorted(authored),
+    }
+    manual_dir.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(manual_dir / BASE_FILE, json.dumps(data, indent=2, sort_keys=True))
+
+
+def drop_base(file_id: str, *, manual_dir: Path) -> None:
+    """Forget *file_id*'s base (its file was deleted)."""
+    import json
+
+    from app.shared.json_utils import atomic_write_text
+
+    data = load_base(manual_dir=manual_dir)
+    if data.pop(file_id, None) is not None:
+        atomic_write_text(manual_dir / BASE_FILE, json.dumps(data, indent=2, sort_keys=True))
+
+
+def is_edited(row: dict, text: str) -> bool:
+    """Whether the admin changed a file after Zedstead wrote it. A file with
+    no recorded hash (written before plans/96) counts as edited, the safe side."""
+    written = str(row.get("written_sha256", ""))
+    return not written or content_hash(text) != written
+
+
+def rebalance_all(config, *, ticked=(), settings: BalanceSettings | None = None) -> BalanceResult:
+    """`balance` over every Auto configure file of *config*'s instance at once
+    (decision 10). A file the admin edited is listed in ``edited`` and keeps
+    its values, unless its id is in *ticked*. Writes nothing.
+
+    Raises `ValueError` when there is no mission or its loot files are
+    unusable.
+    """
+    import xml.etree.ElementTree as ET
+
+    from app.xml import xml_manual
+    from app.xml.xml_text import parse_xml_text
+    from app.xml.xml_utils import get_mission_dir
+
+    mission_dir = get_mission_dir(config)
+    if mission_dir is None:
+        raise ValueError("Could not determine the current mission from serverDZ.cfg.")
+    index = loot_map.index_for(mission_dir)
+    if index.problem:
+        raise ValueError(f"The map's loot files cannot be used: {index.problem}.")
+    manual_dir = config.paths.custom_xml_dir
+    auto_ids = auto_file_ids(manual_dir)
+    base = load_base(manual_dir=manual_dir)
+    settings = settings or BalanceSettings.from_config(config)
+    files: list[AutoFile] = []
+    edited: list[str] = []
+    for row in xml_manual.load_files(manual_dir=manual_dir):
+        file_id = str(row.get("id", ""))
+        if file_id not in auto_ids:
+            continue
+        path = xml_manual.file_content_path(file_id, manual_dir=manual_dir)
+        try:
+            text = path.read_text(encoding="utf-8")
+            root = parse_xml_text(text).getroot()
+        except (OSError, UnicodeDecodeError, ET.ParseError):
+            edited.append(file_id)
+            continue
+        if is_edited(row, text) and file_id not in ticked:
+            edited.append(file_id)
+            continue
+        record = base.get(file_id) or {}
+        entries = record.get("entries") if isinstance(record.get("entries"), dict) else {}
+        files.append(AutoFile(
+            file_id=file_id, mod=str(row.get("mod", "")), root=root,
+            authored=frozenset(record.get("authored") or ()),
+            base={k: (int(v[0]), int(v[1])) for k, v in entries.items()
+                  if isinstance(v, list) and len(v) == 2},
+        ))
+    result = balance(files, index, settings, mission_dir=mission_dir, auto_files=auto_ids)
+    result.edited = edited
+    return result

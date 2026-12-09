@@ -68,17 +68,29 @@ class _Setting:
 
 def choice_labels(s: _Setting) -> dict[str, str]:
     """The text the web shows for each of *s*'s choices that does not read
-    well as it is: its `choice_labels` entry, or a snake_case value as words
-    ("apply_and_notify" as "Apply and notify"). Empty for a setting without
-    choices or with only plain values."""
+    well as it is: its `choice_labels` entry, or, when any choice is
+    snake_case, every choice as words ("apply_and_notify" as "Apply and
+    notify", "preview" as "Preview"), so one picker never mixes the two.
+    Empty for a setting without choices or with only plain values."""
     out = {}
+    words = any("_" in value for value in s.choices or ())
     for value in s.choices or ():
         label = (s.choice_labels or {}).get(value)
-        if label is None and "_" in value:
+        if label is None and words:
             label = value.replace("_", " ").capitalize()
         if label is not None:
             out[value] = label
     return out
+
+
+def web_description(s: _Setting) -> str:
+    """*s*'s description as the web tooltip shows it: each quoted choice
+    ('apply_and_notify') in its `choice_labels` words ('Apply and notify').
+    The CLI keeps the plain description, since a CLI user types the value."""
+    text = s.description
+    for value, label in choice_labels(s).items():
+        text = text.replace(f"'{value}'", f"'{label}'")
+    return text
 
 
 # The notifier's metrics loop clamps to this too, so a hand-edited config.json

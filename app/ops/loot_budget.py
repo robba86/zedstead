@@ -276,13 +276,13 @@ def setting_fields() -> list[dict]:
     """The six settings as the Auto configure dialog's override pickers show
     them, from the settings registry: {key, label, help, choices,
     choice_help, choice_labels}."""
-    from app.shared.settings_registry import _BY_KEY, choice_labels
+    from app.shared.settings_registry import _BY_KEY, choice_labels, web_description
 
     out = []
     for key, field_name in SETTING_FIELDS.items():
         s = _BY_KEY[field_name]
         out.append({
-            "key": key, "label": s.label or field_name, "help": s.description,
+            "key": key, "label": s.label or field_name, "help": web_description(s),
             "choices": list(s.choices or ()), "choice_help": dict(s.choice_help or {}),
             "choice_labels": choice_labels(s),
         })

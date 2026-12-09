@@ -62,7 +62,7 @@ async def get_settings(state: WebState = Depends(get_state)) -> list[dict]:
             "key": s.key,
             "type": s.kind,
             "value": settings_registry._read(s, config),
-            "help": s.description,
+            "help": settings_registry.web_description(s),
             "locked": locked_now and s.key in locked_fields,
         }
         if s.choices is not None:

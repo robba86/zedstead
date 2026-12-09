@@ -39,7 +39,7 @@ def settings_fields(config: DayzConfig, editor_id: str) -> list[dict]:
             # A list of minutes is typed as "30,15,5,1", as on the CLI.
             "type": "str" if s.kind == "int_list" else s.kind,
             "value": settings_registry._format(s, value) if s.kind == "int_list" else value,
-            "help": s.description,
+            "help": settings_registry.web_description(s),
         }
         if s.unit:
             field["unit"] = s.unit

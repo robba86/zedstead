@@ -595,8 +595,11 @@ def test_the_web_shows_words_for_the_loot_choices_not_snake_case():
     for f in lb.setting_fields():
         for value in f["choices"]:
             label = f["choice_labels"].get(value, value)
-            assert "_" not in label, (f["key"], value)
+            assert "_" not in label and label[0] == label[0].upper(), (f["key"], value)
+            assert f"'{value}'" not in f["help"] or "_" not in value, (f["key"], value)
     assert choice_labels(_BY_KEY["loot_insight"])["apply_and_notify"] == "Apply and notify"
+    # The CLI keeps the value the user types.
+    assert "'apply_and_notify'" in _BY_KEY["loot_insight"].description
     assert choice_labels(_BY_KEY["loot_budget_percent"])["25"] == "25 %"
     d = lb.BalanceSettings().to_dict()
     assert d["insight"] == "preview" and d["labels"]["mode"] == "Shared budget"

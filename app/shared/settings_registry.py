@@ -660,9 +660,9 @@ _REGISTRY: list[_Setting] = [
         "mod items may ask for, in percent (15, 25 or 40).",
         choices=("15", "25", "40"),
         choice_help={
-            "15": "Mostly vanilla loot.",
-            "25": "One item in four from mods at most. The default.",
-            "40": "Mods take a large share.",
+            "15": "Vanilla keeps at least 85 % of each row's loot points.",
+            "25": "Vanilla keeps at least three quarters of each row's loot points. The default.",
+            "40": "Vanilla keeps at least 60 %. Mods take a large share.",
         },
         choice_labels={"15": "15 %", "25": "25 %", "40": "40 %"},
         label="Budget (percent)",

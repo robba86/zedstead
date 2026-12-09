@@ -479,6 +479,24 @@ def test_an_undone_rebalance_keeps_an_edited_file_edited(big, monkeypatch):
     assert lb.rebalance_all(config).edited == ["auto-b"]
 
 
+def test_a_ticked_edited_file_shows_the_admins_values_as_before(big, monkeypatch):
+    """The table's Before is what the files hold now, so a ticked edit shows
+    the admin's values, and each change says that the edit is replaced."""
+    from app.xml import xml_manual
+
+    config = _config_on(big, monkeypatch)
+    xml = GUN.format(n="B_Gun").replace("200", "2")
+    _write_auto(config, "auto-b", xml)
+    manual = config.paths.custom_xml_dir
+    xml_manual.file_content_path("auto-b", manual_dir=manual).write_text(xml.replace("<nominal>2", "<nominal>500"))
+    result = lb.rebalance_all(config, ticked={"auto-b"})
+    row = next(r for r in result.rows if r.key == ("Military", "weapons"))
+    assert round(row.before) == 500
+    (change,) = result.changes
+    assert change.nominal == (500, 2)
+    assert change.reason == "your edit is replaced by Zedstead's value"
+
+
 def test_doctor_summary_names_an_edited_file_over_the_budget(big, monkeypatch):
     """An edited file keeps its values, so its key stays over the budget and
     the Doctor warns. A file Zedstead wrote is offered a rebalance instead."""

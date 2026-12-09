@@ -342,6 +342,8 @@ class AutoFile:
     and *category_weights* one per category (`sliders`); 1 when unset. *base*
     holds each class's values before any balance, ``{name: (nominal, min)}``,
     so a rebalance starts from them and never shrinks a file twice.
+    *edited* marks a file the admin changed and then ticked: its changes say
+    that the admin's value is replaced, not that it goes back.
     """
 
     file_id: str
@@ -351,6 +353,7 @@ class AutoFile:
     weight: float = 1.0
     category_weights: dict[str, float] | None = None
     base: dict[str, tuple[int, int]] | None = None
+    edited: bool = False
 
 
 @dataclass
@@ -604,9 +607,16 @@ def balance(
     changes: list[Change] = []
     over_budget: list[dict] = []
     after: dict[Key, float] = {}
+    # What the files hold now, per key: the table's Before, so an edited file
+    # shows the admin's values and not Zedstead's base.
+    now: dict[Key, float] = {}
     for f, rows in per_file:
         for el, info, nom, mn in rows:
             item_k = item_keys(info, tags=tags)
+            if loot_map._never_placed(info) is None:
+                now_nom = current.get(id(el), (nom, mn))[0]
+                for key in item_k:
+                    now[key] = now.get(key, 0.0) + now_nom / len(item_k)
             f_item = min((factor.get((f.file_id, k), 1.0) for k in item_k), default=1.0)
             authored = info.name in f.authored
             if authored and keep_authored:
@@ -629,7 +639,13 @@ def balance(
                 )
                 if authored:
                     reason += " (author's value scaled)"
-                if (new_nom, new_min) == (nom, mn):
+                if f.edited:
+                    reason = (
+                        "your edit is replaced by Zedstead's value"
+                        if (new_nom, new_min) == (nom, mn)
+                        else f"your edit is replaced by Zedstead's value, scaled to the {reason}"
+                    )
+                elif (new_nom, new_min) == (nom, mn):
                     reason = "back to the value before the balance: the budget has room again"
                 changes.append(Change(f.file_id, f.mod, info.name, (old_nom, new_nom), (old_min, new_min), reason))
 
@@ -641,7 +657,7 @@ def balance(
         own_before = sum(v for (fid, k), v in want.items() if k == key) + fixed.get(key, 0.0)
         rows_out.append(KeyRow(
             key=key, capacity=cap[key], vanilla=d.vanilla, shipped=d.shipped,
-            other_auto=max(d.auto - own_before, 0.0), before=own_before,
+            other_auto=max(d.auto - own_before, 0.0), before=now.get(key, 0.0),
             after=after.get(key, 0.0), budget=share * cap[key],
         ))
 
@@ -858,6 +874,7 @@ def rebalance_all(config, *, ticked=(), settings: BalanceSettings | None = None)
             authored=frozenset(record.get("authored") or ()),
             base={k: (int(v[0]), int(v[1])) for k, v in entries.items()
                   if isinstance(v, list) and len(v) == 2},
+            edited=file_id in ticked and is_edited(row, text),
         ))
     result = balance(files, index, settings, mission_dir=mission_dir, auto_files=auto_ids)
     result.edited = edited

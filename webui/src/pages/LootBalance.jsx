@@ -266,6 +266,22 @@ function LibraryOffer({ offer, onAnswer }) {
 // The Mods page card (GET /api/mods/loot-balance): the rebalance offer after a
 // mod was added, removed, enabled or disabled, the offers of Zedstead's types,
 // and the Undo of the last balance write. Hidden while there is nothing.
+// The card's first line: what a Rebalance would do now. When nothing would
+// change but the Doctor warns (`over`), it says why: the files that ask for
+// too much are ones the admin edited, which a rebalance leaves alone.
+function offerText(offer, over) {
+  if (offer.changes?.length || offer.vanilla_raise?.length) {
+    return 'The shared budget changed for the Auto configure files. Rebalance writes the changes below. Nothing is written until you press it.'
+  }
+  if (over.length && offer.edited?.length) {
+    return `Mods ask for more than the loot budget in ${over.join(', ')}. Rebalance leaves the files you edited alone, so it changes nothing until you tick one below.`
+  }
+  if (over.length) {
+    return `Mods ask for more than the loot budget in ${over.join(', ')}. No Auto configure file can be rescaled to fix it.`
+  }
+  return 'Nothing needs a rebalance now. Tick an edited file below to see what a rebalance would change in it.'
+}
+
 export default function LootBalanceCard() {
   const pushToast = useToast()
   const [data, setData] = useState(null)
@@ -351,9 +367,7 @@ export default function LootBalanceCard() {
       {offer && (
         <>
           <PanelNote>
-            {offer.changes?.length || offer.vanilla_raise?.length
-              ? 'The shared budget changed for the Auto configure files. Rebalance writes the changes below. Nothing is written until you press it.'
-              : 'Nothing needs a rebalance now. Tick an edited file below to see what a rebalance would change in it.'}
+            {offerText(offer, data.over || [])}
           </PanelNote>
           <BalanceDetails
             balance={{ ...offer, edited: [...new Set([...(offer.edited || []), ...ticked])] }}

@@ -846,7 +846,8 @@ async def loot_balance_status(ticked: str = "", state: WebState = Depends(get_st
     """The pending rebalance (``offer``, None when nothing would change), the
     offers of Zedstead's types (``library``) and the last write that can be
     undone (``undo``). *ticked* (comma-separated file ids) previews the edited
-    files the admin ticked, as the Apply with the same ticks writes them."""
+    files the admin ticked, as the Apply with the same ticks writes them.
+    ``over`` lists the keys the Doctor's Mod loot row warns about."""
     from app.ops import loot_budget, mod_autoconfig
 
     config = state.config
@@ -856,11 +857,15 @@ async def loot_balance_status(ticked: str = "", state: WebState = Depends(get_st
         """The card's answer, built off the event loop."""
         offer = None
         problem = ""
+        over: list[str] = []
         if loot_budget.auto_file_ids(manual_dir):
             try:
                 result = loot_budget.rebalance_all(config, ticked={t for t in ticked.split(",") if t})
                 if result.changes or result.vanilla_raise or result.edited or result.shipped_over:
                     offer = result.to_dict()
+                # The Doctor's keys over the budget, so the card never says
+                # "nothing needs a rebalance" while the Doctor warns.
+                over = loot_budget.doctor_summary(config)["over"]
             except ValueError as e:
                 problem = str(e)
         undo = loot_budget.last_undo(manual_dir=manual_dir)
@@ -870,7 +875,7 @@ async def loot_balance_status(ticked: str = "", state: WebState = Depends(get_st
                 library.append(mod_autoconfig.library_preview(config, o["workshop_id"]))
             except (mod_autoconfig.AutoConfigError, OSError, ValueError) as e:
                 library.append({**o, "problem": str(e), "rows": [], "xml": ""})
-        return {"offer": offer, "problem": problem, "library": library,
+        return {"offer": offer, "problem": problem, "over": over, "library": library,
                 "settings": loot_budget.BalanceSettings.from_config(config).to_dict(),
                 "undo": {"at": undo["at"], "summary": undo.get("summary", "")} if undo else None}
 

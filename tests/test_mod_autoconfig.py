@@ -622,8 +622,10 @@ def test_web_loot_balance_status_apply_and_undo(app_and_config, sample_config, l
         # The admin's edit: the offer lists it and leaves it alone.
         f = xml_manual.file_content_path("auto-invented-guns", manual_dir=sample_config.paths.custom_xml_dir)
         f.write_text(f.read_text().replace("<nominal>1</nominal>", "<nominal>9</nominal>"))
-        offer = client.get("/api/mods/loot-balance").json()["offer"]
+        status = client.get("/api/mods/loot-balance").json()
+        offer = status["offer"]
         assert offer["edited"] == ["auto-invented-guns"]
+        assert status["over"] == loot_budget.doctor_summary(sample_config)["over"]
         assert loot_budget.load_base(manual_dir=sample_config.paths.custom_xml_dir)
         resp = client.post("/api/mods/loot-balance/apply", json={"ticked": ["auto-invented-guns"]})
         assert resp.status_code == 200 and resp.json()["written"] == ["auto-invented-guns"]

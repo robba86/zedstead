@@ -56,9 +56,29 @@ class _Setting:
     # web picker. The description keeps its own wording too (the tooltip, the CLI).
     # Not hashed: a dict cannot be, and _Setting is frozen (hashable) otherwise.
     choice_help: dict[str, str] | None = field(default=None, hash=False)
+    # The text the web shows for a choice ({value: text}), when the value
+    # itself does not read well ("15" as "15 %"). A value with "_" reads as
+    # words without an entry here (`choice_labels`). config.json and the CLI
+    # keep the value.
+    choice_labels: dict[str, str] | None = field(default=None, hash=False)
     # The value's unit ("seconds"), shown in the web box beside the number
     # (webui UnitInput.jsx). The description still says it, for the CLI.
     unit: str = ""
+
+
+def choice_labels(s: _Setting) -> dict[str, str]:
+    """The text the web shows for each of *s*'s choices that does not read
+    well as it is: its `choice_labels` entry, or a snake_case value as words
+    ("apply_and_notify" as "Apply and notify"). Empty for a setting without
+    choices or with only plain values."""
+    out = {}
+    for value in s.choices or ():
+        label = (s.choice_labels or {}).get(value)
+        if label is None and "_" in value:
+            label = value.replace("_", " ").capitalize()
+        if label is not None:
+            out[value] = label
+    return out
 
 
 # The notifier's metrics loop clamps to this too, so a hand-edited config.json
@@ -632,6 +652,7 @@ _REGISTRY: list[_Setting] = [
             "25": "One item in four from mods at most. The default.",
             "40": "Mods take a large share.",
         },
+        choice_labels={"15": "15 %", "25": "25 %", "40": "40 %"},
         label="Budget (percent)",
     ),
     _Setting(

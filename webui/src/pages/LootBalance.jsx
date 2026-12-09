@@ -41,11 +41,16 @@ const CHANGE_COLUMNS = [
   { key: 'reason', label: 'Why' },
 ]
 
-// The one-line summary of the settings a balance used.
+// The one-line summary of the settings a balance used, in the words the
+// Settings page shows (`labels`, from BalanceSettings.to_dict).
 function settingsLine(s) {
   if (!s) return ''
-  return `Mode ${s.mode}, budget ${s.percent} %, changes ${s.scope}, author values ${s.author_values}.`
+  const l = (key) => s.labels?.[key] ?? s[key]
+  return `Balance mode: ${l('mode')}. Budget: ${l('percent')}. What it may change: ${l('scope')}. Author's values: ${l('author_values')}.`
 }
+
+// The words the rarity question shows for each answer.
+const RARITY_LABELS = { common: 'Common', uncommon: 'Uncommon', rare: 'Rare' }
 
 // One balance (`BalanceResult.to_dict()`): the table, the changes and the
 // warnings. `ticked` and `onTick` show a tick box per edited file (the
@@ -158,6 +163,7 @@ export function BalanceOverrides({ preview, request, onRequest }) {
               onChange={(v) => setOverride(f.key, v)}
               options={f.choices}
               optionHelp={f.choice_help}
+              optionLabels={f.choice_labels}
               defaultHint={String(instance[f.key])}
               help={f.help}
             />
@@ -171,6 +177,7 @@ export function BalanceOverrides({ preview, request, onRequest }) {
               value={preview.rarity || preview.rarity_guess || 'common'}
               onChange={(v) => onRequest({ ...request, answers: { ...answers, rarity: v } })}
               options={Object.keys(preview.rarity_weights || { common: 1, uncommon: 0.5, rare: 0.2 })}
+              optionLabels={RARITY_LABELS}
               defaultHint={preview.rarity_guess}
               help="The share of the budget the mod gets: common all of it, uncommon half, rare a fifth. The default is guessed from the mod's classes."
             />
@@ -178,7 +185,7 @@ export function BalanceOverrides({ preview, request, onRequest }) {
         )}
         {effective.questions === 'sliders' &&
           categories.map((c) => (
-            <FormField as="div" key={c} label={c}>
+            <FormField as="div" key={c} label={c.charAt(0).toUpperCase() + c.slice(1)}>
               <RangeField
                 field={WEIGHT_FIELD}
                 scale={WEIGHT_SCALE}

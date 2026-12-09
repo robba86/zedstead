@@ -274,8 +274,9 @@ SETTING_FIELDS = {
 
 def setting_fields() -> list[dict]:
     """The six settings as the Auto configure dialog's override pickers show
-    them, from the settings registry: {key, label, help, choices, choice_help}."""
-    from app.shared.settings_registry import _BY_KEY
+    them, from the settings registry: {key, label, help, choices,
+    choice_help, choice_labels}."""
+    from app.shared.settings_registry import _BY_KEY, choice_labels
 
     out = []
     for key, field_name in SETTING_FIELDS.items():
@@ -283,6 +284,7 @@ def setting_fields() -> list[dict]:
         out.append({
             "key": key, "label": s.label or field_name, "help": s.description,
             "choices": list(s.choices or ()), "choice_help": dict(s.choice_help or {}),
+            "choice_labels": choice_labels(s),
         })
     return out
 
@@ -321,12 +323,20 @@ class BalanceSettings:
         return cls(**{**values, "percent": int(values["percent"])})
 
     def to_dict(self) -> dict:
-        """The JSON shape the web and the CLI read."""
-        return {
+        """The JSON shape the web and the CLI read. `labels` holds the text
+        the web shows for each value ("Shared budget", "25 %")."""
+        from app.shared.settings_registry import _BY_KEY, choice_labels
+
+        values = {
             "mode": self.mode, "percent": self.percent, "scope": self.scope,
             "questions": self.questions, "insight": self.insight,
             "author_values": self.author_values,
         }
+        labels = {
+            key: choice_labels(_BY_KEY[SETTING_FIELDS[key]]).get(str(value), str(value))
+            for key, value in values.items()
+        }
+        return {**values, "labels": labels}
 
 
 # ── Balancer ─────────────────────────────────────────────────────────────

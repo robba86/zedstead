@@ -137,8 +137,10 @@ function toInputString(type, value) {
 
 // A closed setting's picker options. The empty choice (service_scope) means
 // auto, and a hand-edited bad value stays listed so it can be corrected.
-function choiceOptions(choices, current) {
-  return withCurrent(choices, current).map((value) => ({ value, label: value === '' ? 'auto' : value }))
+// `labels` is the setting's choice_labels: the text for a value that does
+// not read well as it is.
+function choiceOptions(choices, current, labels) {
+  return withCurrent(choices, current).map((value) => ({ value, label: value === '' ? 'auto' : (labels?.[value] ?? value) }))
 }
 
 // A setting the page shows but cannot change here (panel, path lock, env).
@@ -356,7 +358,7 @@ export default function SettingsPage() {
                     optionHelp={item.choice_help}
                     value={values[item.key] ?? ''}
                     onChange={(v) => setValue(item.key, v)}
-                    options={choiceOptions(item.choices, values[item.key])}
+                    options={choiceOptions(item.choices, values[item.key], item.choice_labels)}
                   />
                 ) : (
                   <UnitInput

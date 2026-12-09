@@ -70,6 +70,8 @@ async def get_settings(state: WebState = Depends(get_state)) -> list[dict]:
             entry["choices"] = list(s.choices)
             if s.choice_help:
                 entry["choice_help"] = dict(s.choice_help)
+            if labels := settings_registry.choice_labels(s):
+                entry["choice_labels"] = labels
         if s.label:
             entry["label"] = s.label
         if s.unit:

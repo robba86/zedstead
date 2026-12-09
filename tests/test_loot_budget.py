@@ -585,3 +585,19 @@ def test_setting_fields_match_the_balance_choices():
     fields = lb.setting_fields()
     assert {f["key"]: tuple(f["choices"]) for f in fields} == allowed
     assert all(f["label"] and f["help"] and set(f["choice_help"]) == set(f["choices"]) for f in fields)
+
+
+def test_the_web_shows_words_for_the_loot_choices_not_snake_case():
+    """The pickers, the card and the dialog show "Apply and notify", never
+    "apply_and_notify": config.json and the CLI keep the value."""
+    from app.shared.settings_registry import _BY_KEY, choice_labels
+
+    for f in lb.setting_fields():
+        for value in f["choices"]:
+            label = f["choice_labels"].get(value, value)
+            assert "_" not in label, (f["key"], value)
+    assert choice_labels(_BY_KEY["loot_insight"])["apply_and_notify"] == "Apply and notify"
+    assert choice_labels(_BY_KEY["loot_budget_percent"])["25"] == "25 %"
+    d = lb.BalanceSettings().to_dict()
+    assert d["insight"] == "preview" and d["labels"]["mode"] == "Shared budget"
+    assert d["labels"]["author_values"] == "Keep and warn"

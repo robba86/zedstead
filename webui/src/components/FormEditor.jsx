@@ -419,6 +419,7 @@ export default function FormEditor({ data, onSave, saving, editorId, initialSear
           creatable={!!field.open}
           help={field.help}
           optionHelp={field.choice_help}
+          optionLabels={field.choice_labels}
           value={String(values[field.key] ?? '')}
           // The server's default is marked in the list and by a "Default"
           // pill (Select), so a field the file leaves out reads as that value

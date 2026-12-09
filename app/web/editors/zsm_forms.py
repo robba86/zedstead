@@ -47,6 +47,8 @@ def settings_fields(config: DayzConfig, editor_id: str) -> list[dict]:
             field["choices"] = list(s.choices)
             if s.choice_help:
                 field["choice_help"] = dict(s.choice_help)
+            if labels := settings_registry.choice_labels(s):
+                field["choice_labels"] = labels
         if s.key in env_set:
             field["locked"] = True
             field["locked_note"] = env_lock_note(env_set[s.key])

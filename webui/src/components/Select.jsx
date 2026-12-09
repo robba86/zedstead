@@ -11,7 +11,9 @@ import { useMediaQuery } from '../useMediaQuery.js'
 //
 // `options` is a list of strings/numbers, {value, label, description, disabled}
 // objects, or groups {label, options: [...]}. `optionHelp` ({value: text}, a
-// schema's `choice_help`) gives plain values their description. An option's
+// schema's `choice_help`) gives plain values their description, and
+// `optionLabels` ({value: text}, a schema's `choice_labels`) the text shown for
+// a value that does not read well as it is ("apply_and_notify"). An option's
 // meaning goes in its description, shown under it in the open list, never in
 // `help` (webui/CLAUDE.md "Pickers"). `value` is the option's value
 // (a string; for `multi`, an array of them) and onChange gets the same, never
@@ -53,14 +55,16 @@ export function withCurrent(choices, current) {
 
 // One option as react-select wants it: {value, label, description?}, the
 // description from `help` ({value: text}) when the option brings none.
-function toOption(o, help) {
+// One entry of `options` as a react-select option: `help` and `labels` are
+// the Select's optionHelp and optionLabels.
+function toOption(o, help, labels) {
   if (o && typeof o === 'object') {
-    if (Array.isArray(o.options)) return { label: o.label, options: o.options.map((x) => toOption(x, help)) }
+    if (Array.isArray(o.options)) return { label: o.label, options: o.options.map((x) => toOption(x, help, labels)) }
     const value = String(o.value)
-    return { ...o, value, label: o.label ?? value, description: o.description ?? help?.[value] }
+    return { ...o, value, label: o.label ?? labels?.[value] ?? value, description: o.description ?? help?.[value] }
   }
   const value = String(o)
-  return { value, label: value, description: help?.[value] }
+  return { value, label: labels?.[value] ?? value, description: help?.[value] }
 }
 
 // A file path as an option: the file name on the row, its folder under it in
@@ -133,6 +137,7 @@ const Select = forwardRef(function Select(
     onChange,
     options = [],
     optionHelp,
+    optionLabels,
     className = 'text-input',
     id,
     name,
@@ -152,7 +157,7 @@ const Select = forwardRef(function Select(
   },
   ref,
 ) {
-  const opts = options.map((o) => toOption(o, optionHelp))
+  const opts = options.map((o) => toOption(o, optionHelp, optionLabels))
   const all = flat(opts)
   const find = (v) => all.find((o) => o.value === String(v)) || (creatable && v !== '' ? toOption(v) : null)
   const selected = multi ? (Array.isArray(value) ? value : []).map(find).filter(Boolean) : find(value ?? '')

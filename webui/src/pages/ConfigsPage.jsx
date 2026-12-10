@@ -161,8 +161,7 @@ function ConfigCard({ item, open, q = null }) {
         <FileNames files={files} />
       ) : (
         <p className="config-card-path">
-          {item.files_note ||
-            (bespoke ? 'Several files — see the page' : "No file — stored in Zedstead's config.json")}
+          {item.files_note || noFileText(item, bespoke)}
         </p>
       )}
 
@@ -216,6 +215,16 @@ function ConfigCard({ item, open, q = null }) {
       </div>
     </div>
   )
+}
+
+// The line a card with no file name shows. Only a card that exists without a
+// file lives in config.json (the Server cards); a missing one has no file yet,
+// and a TraderPlus one gets it when the mod is installed (R81).
+function noFileText(item, bespoke) {
+  if (bespoke) return 'Several files — see the page'
+  if (item.exists) return "No file — stored in Zedstead's config.json"
+  if (item.group === 'TraderPlus') return 'No file yet. Installing the TraderPlus mod adds it.'
+  return 'No file yet.'
 }
 
 // TraderPlus is a mod, so its whole tab is empty until it is installed — eight

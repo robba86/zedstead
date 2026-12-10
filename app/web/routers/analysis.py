@@ -105,6 +105,7 @@ async def server_log_report(file: str = "", state: WebState = Depends(get_state)
     other analysis endpoint it runs in a thread rather than on the event loop.
     """
     from app.ops.log_analysis import (
+        _mission_lookup,
         analyze_rpt,
         build_log_report,
         mod_aliases,
@@ -125,8 +126,11 @@ async def server_log_report(file: str = "", state: WebState = Depends(get_state)
             raise HTTPException(status_code=404, detail=f"No such log: {file}")
         # The run before is still the logs' own fact, so a mod's first-boot
         # losses read as the mod's here too.
+        # The mission the log ran, read from this install, as the newest log
+        # gets it: who put each rejected type there, and DayZ's own (R86).
         return analyze_rpt(
             path, previous_mods=previous_run_mods(config, path), mod_aliases=mod_aliases(config),
+            baseline_for=_mission_lookup(config),
         )
 
     return await asyncio.to_thread(_run)

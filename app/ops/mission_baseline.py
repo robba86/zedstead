@@ -73,6 +73,10 @@ class MissionBaseline:
     #: when ``db/types.xml`` could not be read.
     type_sources: dict[str, tuple[str, ...]] | None = None
     unreadable: tuple[str, ...] = ()
+    #: The classes DayZ's own stock db/types.xml lists for this mission (R86),
+    #: from the stock copy that mission_stock keeps. ``None`` when there is no
+    #: copy. Set by the caller that has a config (log_analysis._mission_lookup).
+    stock_types: frozenset[str] | None = None
 
 
 def owner_label(owner: str) -> str:
@@ -94,6 +98,14 @@ def _parse(path: Path, *, comments: bool = False) -> ET.Element | None:
         return load_xml(path, preserve_comments=comments).getroot()
     except (OSError, ET.ParseError, ValueError, UnicodeDecodeError):
         return None
+
+
+def stock_type_names(path: Path | None) -> frozenset[str] | None:
+    """The ``<type name>`` values of a stock types.xml copy, or None (R86)."""
+    if path is None:
+        return None
+    root = _parse(path)
+    return frozenset(_names(root, "type")) if root is not None else None
 
 
 def _names(root: ET.Element, tag: str) -> list[str]:

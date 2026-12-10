@@ -1461,3 +1461,28 @@ def test_a_missing_resource_is_stock_only_under_bohemias_dz_folder(tmp_path: Pat
     assert is_stock_line(bare, previous=log("DZ/invented/stock.anm").splitlines()[0])
     assert not is_stock_line(bare, previous=log("@InventedMod/data/missing.anm").splitlines()[0])
     assert not is_stock_line(bare)
+
+
+def test_dayz_own_missing_classes_get_their_own_advice(tmp_path: Path):
+    """A class DayZ's stock types.xml lists is not a types.xml mistake: the
+    server did not load its own files (R86). It gets its own title and points
+    at a server update, while a typo keeps the usual advice."""
+    from app.ops.mission_baseline import MISSION, MissionBaseline
+
+    lines = "".join(
+        f" 8:07:47 !!! [CE][offlineDB] :: Type '{n}' will be ignored. (Type does not exist. (Typo?))\n"
+        for n in ("AKM", "AK101")
+    )
+    path = tmp_path / "DayZServer_2026-12-10_08-00-00.RPT"
+    path.write_text(server_log("radzone-1.29") + lines, encoding="utf-8")
+    mission = MissionBaseline(
+        None, None,
+        type_sources={"AKM": (MISSION,), "AK101": (MISSION,)},
+        stock_types=frozenset({"AKM", "AK101"}),
+    )
+    report = analyze_rpt(path, baseline_for=lambda _m: mission)
+    own = [f for f in report["findings"] if f["title"] == "DayZ's own class not found"]
+    assert len(own) == 1
+    assert {"AKM", "AK101"} <= set(own[0]["subjects"])
+    assert "server update" in own[0]["how"] and "Do not remove" in own[0]["how"]
+    assert {"label": "Update", "to": "/update"} in own[0]["links"]

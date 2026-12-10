@@ -58,6 +58,7 @@ CONFIG_EXPANSION_AI_PATROLS = "/configs/expansion-ai-patrols"
 CONFIG_EXPANSION_AI_PATROL_LIST = "/configs/expansion-ai-patrol-list"
 MAP_EDITOR_AI_PATROLS = "/map-editor?layers=expaipatrols"
 MOD_XML = "/configs?tab=Custom"
+UPDATE = "/update"
 # SettingsPage's app-wide ?q= prefill lands on the field itself.
 SETTINGS_LOG_KEEP = "/settings?q=log_cleanup_keep"
 

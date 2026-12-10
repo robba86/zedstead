@@ -73,6 +73,7 @@ from app.ops.fix_hints import (
     MODS_CONFLICTS,
     MODS_INSTALLED,
     MOD_XML,
+    UPDATE,
 )
 from app.ops.mission_baseline import MISSION, MissionBaseline, owner_label
 from app.parsers.servercfg import DESCRIPTION_LIMIT
@@ -2591,7 +2592,17 @@ def _attribute_types(finding: dict, hit: _Hit, mission: MissionBaseline) -> None
     from_mods: dict[str, list[str]] = {}
     in_mission: list[str] = []
     nowhere: list[str] = []
+    stock = mission.stock_types or frozenset()
+    # DayZ's own classes: its stock types.xml lists them, so a "does not
+    # exist" means the server did not load its own files (R86).
+    stock_missing = [
+        n for n in names
+        if hit.rule.id == "ce_type_missing" and n in stock
+        and not [o for o in sources.get(n, ()) if o != MISSION]
+    ]
     for name in names:
+        if name in stock_missing:
+            continue
         owners = [o for o in sources.get(name, ()) if o != MISSION]
         if owners:
             for o in owners:
@@ -2641,6 +2652,18 @@ def _attribute_types(finding: dict, hit: _Hit, mission: MissionBaseline) -> None
             f"In no types file now: {_names_list(nowhere)} — removed or re-merged "
             "since this run, or a hand edit."
         )
+    if stock_missing:
+        parts.insert(0,
+            f"DayZ's own classes: {_names_list(stock_missing)} — DayZ's stock "
+            "types.xml lists them, so the server did not load its own files: a "
+            "broken or partial install. Do not remove the entries. Run a server "
+            "update on the Update page: it checks every DayZ file and puts back "
+            "what is missing."
+        )
+        if len(stock_missing) == len(names):
+            finding["title"] = "DayZ's own class not found"
+        if not any(link["to"] == UPDATE for link in finding["links"]):
+            finding["links"].append({"label": "Update", "to": UPDATE})
     if parts:
         finding["how"] = " ".join(parts)
     if from_mods and not any(link["to"] == MOD_XML for link in finding["links"]):
@@ -3233,7 +3256,17 @@ def _mission_lookup(config) -> Callable[[str], MissionBaseline | None]:
         if name in ("", ".", ".."):
             return None
         try:
-            return mission_baseline.baseline_for(root / name)
+            found = mission_baseline.baseline_for(root / name)
+            if found is None:
+                return None
+            # The stock class list, so DayZ's own missing classes get their
+            # own advice (R86).
+            from dataclasses import replace
+
+            from app.ops.mission_stock import stock_copy
+
+            stock = mission_baseline.stock_type_names(stock_copy(config, name, "db/types.xml"))
+            return replace(found, stock_types=stock)
         except Exception:
             # A baseline is an improvement to the wording, never a reason for
             # the report itself to fail.

@@ -138,6 +138,18 @@ def test_the_filler_writes_only_where_a_value_is_0(client, types_file):
     assert rows["Apple"][0] == 10
 
 
+def test_bulk_tools_name_their_versions(client, types_file, monkeypatch):
+    """Bulk multiply and Fill save versions under their own trigger, not
+    "editor", so Versions and Change history name the tool (R78)."""
+    from app.web.routers import types as types_router
+
+    seen = []
+    monkeypatch.setattr(types_router, "snapshot", lambda path, trigger: seen.append(trigger))
+    client.post("/api/types/multiplier", json={"file": str(types_file), "expected": 2, "nominal": 2.0})
+    client.post("/api/types/fill", json={"file": str(types_file), "expected": 2, "lifetime": 9})
+    assert seen == ["bulk_multiply", "fill"]
+
+
 def test_a_fill_that_puts_min_above_nominal_is_refused(client, types_file):
     resp0 = client.put("/api/types/entry", json={"source_file": str(types_file), "name": "AK74", "min": 0})
     assert resp0.status_code == 200, resp0.text

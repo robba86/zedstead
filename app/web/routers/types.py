@@ -457,6 +457,7 @@ async def preview_multiplier(
 
 async def _bulk_write(
     state: WebState, body: TypesFilterRequest, problems, write, hint: str, manual: str | None = None,
+    trigger: str = "editor",
 ) -> dict:
     """Write one change to every row the page's filters match, in one save.
 
@@ -466,6 +467,7 @@ async def _bulk_write(
     when it left the row as it was (a fill skips a row without a 0), so
     "updated" counts only changed rows. The multiplier and the Filler share it.
     *manual* pins it to one manual types file (`_manual_path`).
+    *trigger* names the tool on the version it saves (R78).
     """
     manual_path = _manual_path(state, manual, write=True)
 
@@ -497,7 +499,7 @@ async def _bulk_write(
             )
         try:
             changed = sum(1 for entry in entries if write(entry) is not False)
-            snapshot(tf.path, trigger="editor")
+            snapshot(tf.path, trigger=trigger)
             save_types_files([tf])
         except BaseException:
             # Same guard as `update_entry`: the cached tree is edited in place,
@@ -535,7 +537,7 @@ async def apply_multiplier_endpoint(
     return await _bulk_write(
         state, body, lambda entries: multiplier_problems(entries, mult),
         lambda entry: write_multiplier(entry, mult),
-        "scale min no more than nominal.", manual,
+        "scale min no more than nominal.", manual, trigger="bulk_multiply",
     )
 
 
@@ -560,7 +562,7 @@ async def fill_endpoint(
 
     return await _bulk_write(
         state, body, lambda entries: fill_problems(entries, fill), write,
-        "fill nominal too, or fill min with a smaller number.", manual,
+        "fill nominal too, or fill min with a smaller number.", manual, trigger="fill",
     )
 
 

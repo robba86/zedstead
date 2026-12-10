@@ -36,6 +36,8 @@ import { formatWhen } from '../format.js'
 const CAUSES = {
   editor: 'Editor save',
   map_editor: 'Map editor save',
+  bulk_multiply: 'Bulk multiply',
+  fill: 'Fill',
   auto_save: 'Save',
   manual: 'Manual snapshot',
   pre_restore: 'Version restored',

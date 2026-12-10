@@ -29,6 +29,8 @@ export const TRIGGERS = {
   update_conflict: 'Before an update choice',
   upstream_adopt: 'Before the mod author\'s file',
   map_editor: 'Before a Map Editor save',
+  bulk_multiply: 'Before a bulk multiply',
+  fill: 'Before a fill',
   outside_edit: 'Changed outside Zedstead',
 }
 

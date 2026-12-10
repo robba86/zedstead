@@ -562,14 +562,15 @@ def generate_weather_xml(
     return parse_weather_file(path)
 
 
-def apply_preset(path: Path, preset_name: str) -> WeatherFile:
+def apply_preset(path: Path, preset_name: str, turn_on: bool = False) -> WeatherFile:
     """Apply a named preset (generates the file from scratch). The file's
     on/off switch (`enable`) is kept: a preset sets the weather, it does not
-    turn weather back on for a server that switched it off. An unreadable old
-    file counts as on, like a missing one."""
+    turn weather back on for a server that switched it off, unless the caller
+    asks with `turn_on` (the Apply dialog's "Turn weather on too", R95). An
+    unreadable old file counts as on, like a missing one."""
     preset = WEATHER_PRESETS[preset_name]
     enabled = True
-    if path.is_file():
+    if path.is_file() and not turn_on:
         try:
             enabled = parse_weather_file(path).enabled
         except Exception:  # noqa: BLE001

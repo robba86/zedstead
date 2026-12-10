@@ -637,12 +637,14 @@ async def weather_presets() -> dict:
 @router.post("/configs/weather/apply-preset")
 async def weather_apply_preset(body: dict = Body(...), state: WebState = Depends(get_state)) -> dict:
     """Rebuild cfgweather.xml from a named preset (generates the file from
-    scratch; a version snapshot is taken first if the file exists)."""
+    scratch; a version snapshot is taken first if the file exists). `turn_on`
+    true also switches weather on in a file that has it off."""
     from app.shared.config_versions import snapshot
     from app.web.editors._paths import mission_dir
     from app.xml.weather_xml import WEATHER_PRESETS, apply_preset
 
     name = body.get("name")
+    turn_on = body.get("turn_on") is True
     if name not in WEATHER_PRESETS:
         raise HTTPException(status_code=400, detail=f"Unknown weather preset: {name!r}")
 
@@ -654,7 +656,7 @@ async def weather_apply_preset(body: dict = Body(...), state: WebState = Depends
         if path.is_file():
             snapshot(path, trigger="editor")
         path.parent.mkdir(parents=True, exist_ok=True)
-        apply_preset(path, name)
+        apply_preset(path, name, turn_on=turn_on)
 
     try:
         await asyncio.to_thread(_apply)

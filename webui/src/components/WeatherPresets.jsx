@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import HeaderToggle from './HeaderToggle.jsx'
@@ -21,9 +21,9 @@ export default function WeatherPresets({ onApplied, editorTo }) {
   const pushToast = useToast()
 
   // The switch reads the same form the Weather editor loads. No file yet
-  // means no `enabled` field, and then no switch.
+  // means no `enabled` field, and then no switch. The drawer reads it too, for
+  // the "weather is off" note, but shows no switch (its form has one).
   const loadEnabled = useCallback(() => {
-    if (!editorTo) return
     api
       .get('/api/configs/weather')
       .then((d) => {
@@ -31,7 +31,7 @@ export default function WeatherPresets({ onApplied, editorTo }) {
         setEnabledField(fields.find((f) => f.key === 'enabled') || null)
       })
       .catch(() => setEnabledField(null))
-  }, [editorTo])
+  }, [])
 
   useEffect(loadEnabled, [loadEnabled])
 
@@ -68,18 +68,23 @@ export default function WeatherPresets({ onApplied, editorTo }) {
     }
   }
 
+  // The dialog's "Turn weather on too" box, read after the dialog closes.
+  const turnOnRef = useRef(true)
+
   async function apply(name) {
     const off = await weatherOff()
+    turnOnRef.current = true
     const ok = await confirm({
       title: 'Apply weather preset?',
       message:
         `Rebuild cfgweather.xml from the "${name}" preset? Current per-element settings will be discarded.` +
         (off ? ' Weather is off in cfgweather.xml, so the preset has no effect in game until you turn it on.' : ''),
+      body: off ? <TurnOnBox valueRef={turnOnRef} /> : undefined,
       confirmLabel: 'Apply',
     })
     if (!ok) return
     try {
-      await api.post('/api/configs/weather/apply-preset', { name })
+      await api.post('/api/configs/weather/apply-preset', { name, turn_on: off && turnOnRef.current })
       pushToast(`Applied "${name}".`, 'info')
       onApplied?.()
       loadEnabled()
@@ -113,6 +118,12 @@ export default function WeatherPresets({ onApplied, editorTo }) {
         Pre-tuned weather profiles. Applying one rebuilds cfgweather.xml from scratch — current
         per-element settings are discarded (a version snapshot is saved first).
       </PanelNote>
+      {enabledField && [0, '0', false].includes(enabledField.value) && (
+        <PanelNote>
+          Weather is off in cfgweather.xml, so a preset has no effect in game until you turn
+          weather on. Apply offers to turn it on.
+        </PanelNote>
+      )}
       <ul className="preset-list">
         {presets.map((p) => (
           <li key={p.name}>
@@ -127,5 +138,25 @@ export default function WeatherPresets({ onApplied, editorTo }) {
         ))}
       </ul>
     </div>
+  )
+}
+
+// The Apply dialog's choice when weather is off (R95): ticked by default, so
+// the preset takes effect. The dialog keeps its own render, so the box holds
+// its state here and reports it through `valueRef`.
+function TurnOnBox({ valueRef }) {
+  const [on, setOn] = useState(valueRef.current)
+  return (
+    <label className="inline-check">
+      <input
+        type="checkbox"
+        checked={on}
+        onChange={(e) => {
+          setOn(e.target.checked)
+          valueRef.current = e.target.checked
+        }}
+      />
+      Turn weather on too
+    </label>
   )
 }

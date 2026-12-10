@@ -130,6 +130,16 @@ def test_a_preset_keeps_weather_switched_off(tmp_path: Path):
     assert parse_weather_file(p).enabled is False
 
 
+def test_a_preset_turns_weather_on_when_asked(tmp_path: Path):
+    """The Apply dialog's "Turn weather on too" (R95)."""
+    p = tmp_path / "cfgweather.xml"
+    wf = apply_preset(p, "Heavy Storm")
+    set_weather_enabled(wf, False)
+    save_weather_file(wf)
+    assert apply_preset(p, "Clear Skies", turn_on=True).enabled is True
+    assert parse_weather_file(p).enabled is True
+
+
 def test_a_preset_on_a_new_file_turns_weather_on(tmp_path: Path):
     assert apply_preset(tmp_path / "cfgweather.xml", "Clear Skies").enabled is True
 

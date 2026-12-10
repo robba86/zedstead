@@ -1090,7 +1090,7 @@ export default function ModXmlPage({ embedded = false, editorOpen = false, onClo
             {live.length === 1 ? '' : 's'} from {mods} mod{mods === 1 ? '' : 's'}
           </span>
           <span className="modxml-pills">
-            <span className={pillClass('ok')}>{active} active</span>
+            <span className={pillClass(active > 0 ? 'ok' : 'muted')}>{active} active</span>
             {replaced > 0 && (
               <button
                 type="button"

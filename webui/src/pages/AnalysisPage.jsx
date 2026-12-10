@@ -236,7 +236,7 @@ function ItemScoresTable({ items, filterKey }) {
                   <ItemLink item={item} />
                 </td>
                 <td data-label="Category">{item.category}</td>
-                <td data-label="Rarity">{item.rarity_tier}</td>
+                <td data-label="Rarity">{humanizeKey(item.rarity_tier)}</td>
                 <td data-label="Score">{formatScore(item.score)}</td>
                 <td data-label="Issues">{item.issues.map((i) => i.message).join('; ')}</td>
               </tr>

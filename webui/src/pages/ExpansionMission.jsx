@@ -157,7 +157,7 @@ export default function ExpansionMission({ onChanged }) {
       {!data.downloaded ? (
         <PanelNote>
           No templates unpacked yet. Download them, or point{' '}
-          <Link to="/settings?q=expansion_template_dir">expansion_template_dir</Link> at a copy you
+          <Link to="/settings?q=expansion_template_dir">Expansion template folder</Link> at a copy you
           unpacked yourself.
         </PanelNote>
       ) : (

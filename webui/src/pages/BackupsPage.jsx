@@ -24,7 +24,7 @@ import Tabs from '../components/Tabs.jsx'
 const TAB_BETA = { Offsite: 'offsite' }
 
 // The rotation setting, linked from every tab that rotates.
-const MAX_COUNT_LINK = <Link to="/settings?q=backup_max_count">backup_max_count</Link>
+const MAX_COUNT_LINK = <Link to="/settings?q=backup_max_count">Backup max count</Link>
 
 // What each tab's kind of copy holds and when to use it, as label/text rows.
 // The facts come from app/ops/backup_ops.py (quick, full), bundle_ops.py
@@ -434,7 +434,7 @@ export default function BackupsPage() {
           {bundleDir && (
             <p className="hint">
               Stored in <code>{bundleDir}</code>. Change the folder with the{' '}
-              <Link to="/settings?q=bundle_export_dir">bundle_export_dir</Link> setting.
+              <Link to="/settings?q=bundle_export_dir">Bundle export folder</Link> setting.
             </p>
           )}
           {/* A bundle is both a migration artefact and the thing people attach

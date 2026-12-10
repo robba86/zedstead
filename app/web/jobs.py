@@ -65,6 +65,16 @@ def strip_ansi(text: str) -> str:
     return _ANSI_RE.sub("", text)
 
 
+# SteamCMD names the account it logs in with ("Logging in user 'name'
+# [U:1:123]"). A job log reaches every role, so the name and the id go.
+_STEAM_USER_RE = re.compile(r"(Logging in user )'[^']*'(?: \[U:\d+:\d+\])?")
+
+
+def mask_steam_account(text: str) -> str:
+    """Hide the Steam account name and id in a SteamCMD login line."""
+    return _STEAM_USER_RE.sub(r"\1'***'", text)
+
+
 class JobConflictError(Exception):
     """Raised by JobManager.start() when an exclusive job is already running."""
 
@@ -148,11 +158,12 @@ class Job:
         log_line_threadsafe from code running inside asyncio.to_thread.
 
         Every job-log line is recorded here, so this is where terminal escape
-        sequences come off (`strip_ansi`). A `stream_subprocess` transform
+        sequences come off (`strip_ansi`), and so does the Steam account name
+        (`mask_steam_account`). A `stream_subprocess` transform
         (secret redaction) has already run on the line; the CLI prints to its
         terminal without coming here and keeps its colours.
         """
-        line = strip_ansi(line)
+        line = mask_steam_account(strip_ansi(line))
         self.seq += 1
         seq = self.seq
         self.log.append((seq, line))

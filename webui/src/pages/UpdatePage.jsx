@@ -301,7 +301,7 @@ export default function UpdatePage() {
             sides, or removed by one of them: check them here. Both versions are saved in{' '}
             <Link to="/analysis?tab=Change+history">Analysis → Change history</Link>. Which side a value both
             changed starts as is set by{' '}
-            <Link to="/settings?q=mission_update_conflict">mission_update_conflict</Link>.
+            <Link to="/settings?q=mission_update_conflict">Mission update conflict</Link>.
           </p>
           {merged.map((c) => (
             <div key={c.file} className="update-merged-file">
@@ -399,7 +399,7 @@ export default function UpdatePage() {
             either. DayZ's new file is live now. Diff shows what separates it from the version you
             had, which is also saved in <Link to="/analysis?tab=Change+history">Analysis → Change history</Link>.
             If only your mods changed a file, keep DayZ's: the mods are merged back in either way.
-            To stop being asked, set <Link to="/settings?q=mission_update_conflict">mission_update_conflict</Link>.
+            To stop being asked, set <Link to="/settings?q=mission_update_conflict">Mission update conflict</Link>.
           </p>
           <div className="data-table-wrap">
             <table className="results-table">

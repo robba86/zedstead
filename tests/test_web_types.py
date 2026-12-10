@@ -131,7 +131,8 @@ def test_the_filler_writes_only_where_a_value_is_0(client, types_file):
         json={"file": str(types_file), "expected": 2, "nominal": 8, "min": 3},
     )
     assert resp.status_code == 200, resp.text
-    assert resp.json()["updated"] == 2
+    # Two rows matched, but only AK74 had a 0: the toast counts that one.
+    assert resp.json()["updated"] == 1
     rows = {e["name"]: (e["nominal"], e["min"]) for e in client.get("/api/types", params={"file": str(types_file)}).json()["entries"]}
     assert rows["AK74"] == (8, 3)
     assert rows["Apple"][0] == 10

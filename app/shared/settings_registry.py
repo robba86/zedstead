@@ -323,6 +323,7 @@ _REGISTRY: list[_Setting] = [
             "dayz": "Keep DayZ's value.",
             "mine": "Keep your value. The default.",
         },
+        choice_labels={"ask": "Ask me", "dayz": "Keep DayZ's value", "mine": "Keep my value"},
     ),
     _Setting(
         "service_scope", "Base", "str",

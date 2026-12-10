@@ -352,7 +352,9 @@ async def add_ban(
 @router.delete("/bans")
 async def delete_ban(identifier: str, state: WebState = Depends(get_state)) -> dict:
     config = state.config
-    removed = await asyncio.to_thread(ban_ops.remove_ban, config.battleye_dir / "bans.txt", identifier)
+    removed = await asyncio.to_thread(
+        ban_ops.remove_ban, config.battleye_dir / "bans.txt", identifier, config.paths.ban_metadata
+    )
     if not removed:
         raise HTTPException(status_code=404, detail=f"No ban found for {identifier!r}")
     await state.hub.broadcast({"type": "bans_changed"})

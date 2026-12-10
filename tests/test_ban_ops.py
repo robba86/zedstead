@@ -263,6 +263,18 @@ class TestRemoveBan:
         assert result is True
         assert len(read_bans(bans_file)) == 2
 
+    def test_remove_drops_its_metadata(self, bans_file: Path, tmp_path: Path):
+        """A removed ban's sidecar entry goes, and other bans keep theirs."""
+        import json
+
+        meta = tmp_path / "ban_metadata.json"
+        meta.write_text(json.dumps({
+            "abcdef01234567890abcdef012345678": {"notes": "old"},
+            "other": {"notes": "keep"},
+        }))
+        assert remove_ban(bans_file, "abcdef01234567890abcdef012345678", meta) is True
+        assert json.loads(meta.read_text()) == {"other": {"notes": "keep"}}
+
     def test_remove_nonexistent(self, bans_file: Path):
         result = remove_ban(bans_file, "doesnotexist")
         assert result is False

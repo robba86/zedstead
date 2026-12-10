@@ -31,7 +31,7 @@ export const PAGE_HELP = {
   '/backups':
     'Four ways to keep a copy of your server. Quick saves the world and the players, Full the whole server folder, and Bundles your setup without the world. Offsite copies backups to another machine.',
   '/scheduler':
-    "Recurring jobs on a cron schedule: restarts, server + mod updates, backups, mod update checks, announcements and RCon commands. Times are this machine's local time. The in-game warnings before a restart are in Configs → Restart warnings.",
+    "Recurring jobs on a cron schedule: restarts, server + mod updates, backups, mod update checks, announcements and RCon commands. Times are the server's time, in the time zone the page names. The in-game warnings before a restart are in Configs → Restart warnings.",
   '/settings':
     'Core paths and global toggles applied across the tool. Path edits do not migrate existing files — they only change where future operations look.',
   '/cleanup':

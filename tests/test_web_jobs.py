@@ -83,6 +83,17 @@ async def test_a_subprocess_line_is_redacted_and_loses_its_colours():
     assert [line for _, line in job.logs_after(0)] == ["Logging in user ***"]
 
 
+def test_a_steam_login_line_hides_the_account_name():
+    """Every role reads a job log, so SteamCMD's login line loses the account."""
+    from app.web.jobs import mask_steam_account
+
+    line = "Logging in user 'bob_77' [U:1:123456] to Steam Public...OK"
+    assert mask_steam_account(line) == "Logging in user '***' to Steam Public...OK"
+    assert mask_steam_account("Logging in user 'bob' to Steam Public...") == (
+        "Logging in user '***' to Steam Public..."
+    )
+
+
 # ---------------------------------------------------------------------------
 # Job
 # ---------------------------------------------------------------------------

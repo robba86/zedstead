@@ -462,7 +462,9 @@ async def _bulk_write(
 
     `problems(entries)` names the rows the change would leave with min above
     nominal, and refuses the whole write before the first change, with
-    `hint` as the way out. `write(entry)` changes one row. The multiplier and the Filler share it.
+    `hint` as the way out. `write(entry)` changes one row, and returns False
+    when it left the row as it was (a fill skips a row without a 0), so
+    "updated" counts only changed rows. The multiplier and the Filler share it.
     *manual* pins it to one manual types file (`_manual_path`).
     """
     manual_path = _manual_path(state, manual, write=True)
@@ -494,8 +496,7 @@ async def _bulk_write(
                 f"entries ({shown}). Nothing was changed: {hint}"
             )
         try:
-            for entry in entries:
-                write(entry)
+            changed = sum(1 for entry in entries if write(entry) is not False)
             snapshot(tf.path, trigger="editor")
             save_types_files([tf])
         except BaseException:
@@ -506,7 +507,7 @@ async def _bulk_write(
             _invalidate(tf.path)
             raise
         _invalidate(tf.path)
-        return len(entries), _custom_warning(tf.path)
+        return changed, _custom_warning(tf.path)
 
     try:
         count, warning = await asyncio.to_thread(_one_write, _do)
@@ -551,9 +552,11 @@ async def fill_endpoint(
     if not fill:
         raise HTTPException(status_code=400, detail="Give at least one value to fill.")
 
-    def write(entry) -> None:
-        for name, value in fill_changes(entry, fill).items():
+    def write(entry) -> bool:
+        changes = fill_changes(entry, fill)
+        for name, value in changes.items():
             set_numeric_field(entry, name, value)
+        return bool(changes)
 
     return await _bulk_write(
         state, body, lambda entries: fill_problems(entries, fill), write,

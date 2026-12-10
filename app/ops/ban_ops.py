@@ -321,14 +321,20 @@ def add_ban(
     return entry
 
 
-def remove_ban(bans_path: Path, identifier: str) -> bool:
-    """Remove a ban by identifier. Returns True if found and removed."""
+def remove_ban(bans_path: Path, identifier: str, metadata_path: Path | None = None) -> bool:
+    """Remove a ban by identifier. Returns True if found and removed.
+    With *metadata_path*, its sidecar entry (who banned, when, notes) goes
+    too, so a later ban of the same player does not inherit it."""
     bans = read_bans(bans_path)
     original_count = len(bans)
     bans = [b for b in bans if b.identifier != identifier]
     if len(bans) == original_count:
         return False
     write_bans(bans_path, bans)
+    if metadata_path is not None:
+        all_meta = _load_all_metadata(metadata_path)
+        if all_meta.pop(identifier, None) is not None:
+            _save_all_metadata(metadata_path, all_meta)
     return True
 
 

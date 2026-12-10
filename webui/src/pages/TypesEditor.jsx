@@ -315,6 +315,11 @@ export default function TypesEditor({ drawer, manual = null, beforeWrite = null,
       if (!data) return
       if (data.warning) pushToast(`Updated ${data.updated} entries. ${data.warning}`, 'warning', 10000)
       else pushToast(`Updated ${data.updated} entries.`, 'info')
+      // Back to 1, so a second Apply does not multiply the same rows again.
+      setMultNominal(1)
+      setMultMin(1)
+      setMultLifetime(1)
+      setMultRestock(1)
       loadEntries()
     } catch (err) {
       pushToast(err.message || 'Multiplier failed', 'error')

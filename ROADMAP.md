@@ -10,13 +10,13 @@ A bug that breaks a server or loses data does not wait for this list: report it 
 
 1. R1 **Improve Scheduler, backups and Doctor notices**
 2. R2 **Improve Presets and Types**
-3. R3 **Presets as a tab in Configs - its own tabs become sub-tabs under Configs → Presets, with links, nav, search and help in the app and the zedstead-site docs and feature list moved along**
+3. R3 **Presets as a tab in Configs**
 4. R4 **Improve Mods page**
 5. R5 **Improve Map editor**
-6. R6 **Flag edits that require a storage wipe:**
+6. R6 **Flag edits that require a storage wipe**
 7. R7 **Allow item chances above 1 in cargo groups**
 8. R8 **Add support for Badlands' new mission files**
-9. R9 **Follow each DayZ patch - a notice on the Dashboard and in `zsm doctor` when Steam has a newer DayZ server build than the installed**
+9. R9 **Follow each DayZ patch**
 10. R10 **More pre-configured mods**
 11. R11 **Improve Settings page**
 12. R12 **Improve Players and bans**
@@ -25,18 +25,18 @@ A bug that breaks a server or loses data does not wait for this list: report it 
 15. R15 **A bundle import rebuilds the service unit**
 16. R16 **Mission references checked before a boot**
 17. R17 **Editors for documented files that are Raw-only today**
-18. R18 **Settings in two files - warn on the Gameplay page and in doctor that its edits do nothing**
+18. R18 **Settings in two files**
 19. R19 **Kick codes in plain words**
 20. R20 **Improve Log Analyzer engine-line detection and severity classification**
 21. R21 **Stock mission merge keeps the order of repeated entries**
 22. R22 **A Windows beginner, in the docs**
 23. R23 **Docker Desktop on Windows, in the docs**
-24. R24 **Two animation mods, before a start - Conflicts tab should warn**
+24. R24 **Two animation mods, before a start**
 25. R25 **Log Analyzer index in the background**
 26. R26 **Update toasts without a Steam API key**
 27. R27 **Improve Migrate players.db to another map**
 28. R28 **FTP/SFTP mode for rented servers**
-29. R29 **Additional languages - the app is English only today**
+29. R29 **Additional languages**
 30. R30 **Windows unattended installer**
 31. R31 **Add Player-Aware Scheduled Restarts with Execution Logging**
 32. R32 **Improve Firewall**
@@ -70,11 +70,11 @@ A bug that breaks a server or loses data does not wait for this list: report it 
 60. R61 **Log archive**
 61. R62 **Loot recommendations**
 62. R63 **A page for each player**
-63. R64 **Improve Quick tweak - say what 1x means on a card**
-64. R65 **Motorbikes on community maps - a quick tweak adds the 1.30 bikes to a mission that lacks them, with positions from its car spawns**
-65. R66 **Download mods without installing them - `zsm mods download <id>...` (and a Launcher list file) fetches Workshop items into the workshop folder, leaving the mod list and server dir untouched**
-66. R68 **Text config class names skip forward declarations - `_extract_class_names_text` counts `class MilitaryBelt;` as a class the mod defines, unlike the binary reader**
-67. R69 **A hand-placed mod folder survives `zsm mods copy` - `zsm mods add @Name` without a Workshop ID makes a non-local entry, so `remove_server_mods` moves its folder into `.zsm-mod-rollback` and nothing copies it back; mark such a mod local or warn at add time**
+63. R64 **Improve Quick tweak**
+64. R65 **Motorbikes on community maps**
+65. R66 **Download mods without installing them**
+66. R68 **Text config class names skip forward declarations**
+67. R69 **A hand-placed mod folder survives `zsm mods copy`**
 
 ## Not planned
 

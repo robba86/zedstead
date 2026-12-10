@@ -95,6 +95,12 @@ A bug that breaks a server or loses data does not wait for this list: report it 
 85. R87 **A removed ban stays in `ban_metadata.json`**
 86. R88 **The open panel misses `zsm settings set` - a change in config.json from the terminal is not picked up until the panel restarts**
 87. R89 **Loot balance mod row after Undo - the row keeps "1 auto file" until a reload, and Undo last stays after the auto file is deleted**
+88. R90 **Map editor layer links - the Base map Buildings switch also opens the Loot finder in Building mode; the Players tab does not turn on the Player Spawns layer (the reverse works) and hopper markers hide under traveller markers; `/map-editor?layers=spawns` opened fresh draws every event while every row shows unticked**
+89. R91 **Map editor event detail - Back clears the filter text, and the "Save as manual XML file" button looks disabled**
+90. R92 **Trader popup label overlap - "Id (stock/categories)" runs into its picker box**
+91. R93 **Presets tab URL uses the label - `?tab=Quick+Tweaks` instead of a slug like other pages**
+92. R94 **A Quick Tweak already at its level says "Applied … 0 file(s) changed" - say that nothing changed**
+93. R95 **Weather presets on a stock mission do nothing until Enable Weather - stock cfgweather.xml has enable="0"; say so on the preset or offer to enable it on apply**
 
 ## Not planned
 

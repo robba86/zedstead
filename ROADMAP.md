@@ -93,6 +93,7 @@ A bug that breaks a server or loses data does not wait for this list: report it 
 83. R92 **Trader popup label overlap - "Id (stock/categories)" runs into its picker box**
 84. R93 **Presets tab URL uses the label - `?tab=Quick+Tweaks` instead of a slug like other pages**
 85. R95 **Weather presets on a stock mission do nothing until Enable Weather - stock cfgweather.xml has enable="0"; say so on the preset or offer to enable it on apply**
+86. R96 **TraderPlus install adds 4 items with no types entry - the agent that recorded the Map editor series saw this after the install; find the 4 classes and add types entries or say why they need none**
 
 ## Not planned
 

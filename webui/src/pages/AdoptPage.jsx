@@ -274,7 +274,7 @@ export default function AdoptPage() {
         {findings.log?.latest_log && (
           <PanelNote>
             Log {findings.log.latest_log}: {summary.error || 0} error(s), {summary.warning || 0} warning(s).{' '}
-            <Link to="/analysis?tab=Server+logs">Read it</Link>
+            <Link to="/analysis?tab=Server-logs">Read it</Link>
           </PanelNote>
         )}
       </div>

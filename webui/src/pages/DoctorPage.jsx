@@ -355,7 +355,7 @@ function LogSection({ log, onInstallMods, installing }) {
           <LogOutcome run={log.run} />
           <LogSeveritySummary summary={log.summary} noise={log.noise} />
           <p>
-            <Link className="card-link" to="/analysis?tab=Server+logs">
+            <Link className="card-link" to="/analysis?tab=Server-logs">
               Full report on the Analysis page →
             </Link>
           </p>

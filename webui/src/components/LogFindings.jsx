@@ -240,7 +240,7 @@ function BaselineGroup({ items, limit, lead, title, intro, ...listProps }) {
     return (
       <p className="doctor-detail log-findings-more">
         {items.length} more {lead} —{' '}
-        <Link className="doctor-link" to="/analysis?tab=Server+logs">
+        <Link className="doctor-link" to="/analysis?tab=Server-logs">
           open the full log report
         </Link>
       </p>
@@ -284,7 +284,7 @@ export default function LogFindings({ findings, limit, onAction, busyAction, sho
       {hidden > 0 && (
         <p className="doctor-detail log-findings-more">
           {hidden} more finding{hidden === 1 ? '' : 's'} —{' '}
-          <Link className="doctor-link" to="/analysis?tab=Server+logs">
+          <Link className="doctor-link" to="/analysis?tab=Server-logs">
             open the full log report
           </Link>
         </p>

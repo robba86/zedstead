@@ -10,7 +10,7 @@ import ZoneOfferCard from '../components/ZoneOfferCard.jsx'
 import { EDITORS, PAGE_HELP } from '../pageHelp.js'
 import { MAP_EDITOR_LINKS, editorLink, modLink } from '../crossLinks.js'
 import { fuzzyKeysThenText } from '../fuzzy.js'
-import { useUrlTabs } from '../urlTabs.js'
+import { tabParam, useUrlTabs } from '../urlTabs.js'
 import { useSearchPrefill } from '../useSearchPrefill.js'
 import {
   CONFIGS_MOD_XML_TAB as MOD_XML_TAB,
@@ -63,9 +63,9 @@ function placeOf(item) {
 // as useUrlTabs does.
 function gridUrl(tab, subtab) {
   const params = new URLSearchParams()
-  if (tab && tab !== TABS[0]) params.set('tab', tab)
+  if (tab && tab !== TABS[0]) params.set('tab', tabParam(tab))
   const subs = subtabsFor(tab)
-  if (subtab && subs && subtab !== subs[0]) params.set('subtab', subtab)
+  if (subtab && subs && subtab !== subs[0]) params.set('subtab', tabParam(subtab))
   const query = params.toString()
   return query ? `/configs?${query}` : '/configs'
 }

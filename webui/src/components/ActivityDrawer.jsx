@@ -621,7 +621,7 @@ export default function ActivityDrawer({ version }) {
             ) : (
               <PanelNote>
                 No key lines yet. These are selected lines only:{' '}
-                <Link to="/analysis?tab=Server+logs">Analysis → Server logs</Link> checks the whole server log.
+                <Link to="/analysis?tab=Server-logs">Analysis → Server logs</Link> checks the whole server log.
               </PanelNote>
             )}
           </LogPane>

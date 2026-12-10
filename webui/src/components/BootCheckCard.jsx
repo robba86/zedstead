@@ -180,7 +180,7 @@ export default function BootCheckCard() {
           {failed(report.outcome) && !report.suspects?.length && !report.unattributed?.length && (
             <p className="hint">
               The server log names no script file{report.rpt ? ` (${report.rpt})` : ''}. Read it in{' '}
-              <Link to="/analysis?tab=Server+logs">Analysis → Server logs</Link>.
+              <Link to="/analysis?tab=Server-logs">Analysis → Server logs</Link>.
             </p>
           )}
 

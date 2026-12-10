@@ -427,7 +427,7 @@ export default function MyServerPage() {
               key={id}
               label={question}
               hint={value === CUSTOM ? 'Your files match no level here, so Zedstead leaves them as they are.' : undefined}
-              to="/presets?tab=Quick+Tweaks"
+              to="/presets?tab=Quick-Tweaks"
               linkLabel="All tweaks"
             >
               <Select

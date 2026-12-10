@@ -75,9 +75,8 @@ A bug that breaks a server or loses data does not wait for this list: report it 
 65. R66 **Download mods without installing them - `zsm mods download <id>...` (and a Launcher list file) fetches Workshop items into the workshop folder, leaving the mod list and server dir untouched**
 66. R68 **Text config class names skip forward declarations - `_extract_class_names_text` counts `class MilitaryBelt;` as a class the mod defines, unlike the binary reader**
 67. R69 **A hand-placed mod folder survives `zsm mods copy` - `zsm mods add @Name` without a Workshop ID makes a non-local entry, so `remove_server_mods` moves its folder into `.zsm-mod-rollback` and nothing copies it back; mark such a mod local or warn at add time**
-68. R93 **Presets tab URL uses the label - `?tab=Quick+Tweaks` instead of a slug like other pages**
-69. R95 **Weather presets on a stock mission do nothing until Enable Weather - stock cfgweather.xml has enable="0"; say so on the preset or offer to enable it on apply**
-70. R96 **TraderPlus install adds 4 items with no types entry - the agent that recorded the Map editor series saw this after the install; find the 4 classes and add types entries or say why they need none**
+68. R95 **Weather presets on a stock mission do nothing until Enable Weather - stock cfgweather.xml has enable="0"; say so on the preset or offer to enable it on apply**
+69. R96 **TraderPlus install adds 4 items with no types entry - the agent that recorded the Map editor series saw this after the install; find the 4 classes and add types entries or say why they need none**
 
 ## Not planned
 

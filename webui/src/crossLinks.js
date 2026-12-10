@@ -17,6 +17,7 @@
 // Every cross-link target, keyed by a stable slug. For config editors the slug
 // IS the /configs/:id editor id, so there is one name for the thing everywhere.
 import { CONFIGS_MOD_XML_TAB } from './pageTabs.js'
+import { tabParam } from './urlTabs.js'
 
 export const LINKS = {
   // --- app pages -----------------------------------------------------------
@@ -274,7 +275,7 @@ export const EDITOR_READONLY_LINKS = {
 //           or `@user:<id>` for a manual XML file; TableEditor, plans/92)
 function withParams(to, { tab, group, q, file, owner } = {}) {
   const params = new URLSearchParams()
-  if (tab) params.set('tab', tab)
+  if (tab) params.set('tab', tabParam(tab))
   if (group) params.set('group', group)
   if (q) params.set('q', q)
   if (file) params.set('file', file)

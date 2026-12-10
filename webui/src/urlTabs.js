@@ -32,6 +32,11 @@
 // converge on the app-wide key. Don't reach for this for anything new — a
 // second spelling of a param is exactly what it exists to retire.
 //
+// A tab name with a space is written with a dash (?tab=Quick-Tweaks), never
+// as `+` or %20 (R93). Matching treats space, dash, `+` and `_` alike, so an
+// old link with `+` still opens its tab. Code that builds a tab link by hand
+// writes it through `tabParam`.
+//
 // `renamed` maps a tab's old name (lower case) to its new one, so a link
 // written before a rename still opens that tab (pageTabs.js
 // ANALYSIS_TAB_RENAMES).
@@ -41,10 +46,22 @@ import { useSearchParams } from 'react-router-dom'
 const TAB_KEY = 'tab'
 const SUBTAB_KEY = 'subtab'
 
+// One spelling for matching: lower case, a run of spaces, dashes, `+` or `_`
+// as one dash.
+const matchKey = (value) =>
+  String(value ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s+_-]+/g, '-')
+
+// The URL form of a tab name: each space as a dash.
+export const tabParam = (name) => String(name).replace(/ /g, '-')
+
 function canonical(tabs, value, renamed = null) {
-  const want = String(value ?? '').trim().toLowerCase()
+  const want = matchKey(value)
   if (!want || !tabs?.length) return null
-  return tabs.find((t) => t.toLowerCase() === want) ?? renamed?.[want] ?? null
+  const renamedTo = renamed && Object.entries(renamed).find(([old]) => matchKey(old) === want)?.[1]
+  return tabs.find((t) => matchKey(t) === want) ?? renamedTo ?? null
 }
 
 const listFor = (subtabsFor, tab) =>
@@ -84,7 +101,7 @@ export function useUrlTabs(tabs, subtabsFor = null, { legacyKey = null, renamed 
         const was = next.get(TAB_KEY) ?? (legacyKey ? next.get(legacyKey) : null)
         const from = canonical(tabs, was, renamed) || tabs[0]
         if (name === tabs[0]) next.delete(TAB_KEY)
-        else next.set(TAB_KEY, name)
+        else next.set(TAB_KEY, tabParam(name))
         if (legacyKey) next.delete(legacyKey) // superseded by what we just wrote
         // The subtab belongs to the tab being left. Re-clicking the active tab
         // is not "leaving" it, so it keeps its subtab.
@@ -101,7 +118,7 @@ export function useUrlTabs(tabs, subtabsFor = null, { legacyKey = null, renamed 
         const list = listFor(subtabsFor, active)
         const name = canonical(list, value)
         if (!name || name === list[0]) next.delete(SUBTAB_KEY)
-        else next.set(SUBTAB_KEY, name)
+        else next.set(SUBTAB_KEY, tabParam(name))
       })
     },
     [tabs, subtabsFor, renamed, update]
@@ -124,7 +141,7 @@ export function useUrlSubtab(subtabs) {
           const next = new URLSearchParams(prev)
           const name = canonical(subtabs, value)
           if (!name || name === subtabs[0]) next.delete(SUBTAB_KEY)
-          else next.set(SUBTAB_KEY, name)
+          else next.set(SUBTAB_KEY, tabParam(name))
           return next
         },
         { replace: true }

@@ -48,7 +48,7 @@ import { LINKS, configLink, manualFileLink, modLink, modXmlLink } from '../cross
 import { formatWhen } from '../format.js'
 import { useJobs } from '../jobs'
 import { useHashTarget } from '../hashTarget.js'
-import { useUrlTabs } from '../urlTabs.js'
+import { tabParam, useUrlTabs } from '../urlTabs.js'
 import { MODS_INSTALL_SUBTABS as INSTALL_SUBTABS, MODS_TABS as TABS } from '../pageTabs.js'
 import { useUnsavedChanges } from '../useUnsavedChanges.js'
 import { modTabLabel } from '../guideSteps.js'
@@ -641,7 +641,7 @@ function SupportedMods({ mods, onInstall, onPick, onUninstall, tip }) {
           </div>
           <p className="config-card-help">{m.blurb}</p>
           <p className="config-card-path">
-            <Link to={`/configs?tab=Mods&subtab=${encodeURIComponent(m.group)}`}>
+            <Link to={`/configs?tab=Mods&subtab=${tabParam(m.group)}`}>
               {m.editors} config editor{m.editors === 1 ? '' : 's'}
             </Link>
             {m.layers.length > 0 && (
@@ -1669,7 +1669,7 @@ export default function ModsPage() {
           key: 'config-files',
           label: 'Go to config files',
           tip: `Zedstead sets up ${supported.group} itself. Opens its config editors on Configs → Mods.`,
-          onClick: () => navigate(`/configs?tab=Mods&subtab=${encodeURIComponent(supported.group)}`),
+          onClick: () => navigate(`/configs?tab=Mods&subtab=${tabParam(supported.group)}`),
         },
         ...edit,
       ]

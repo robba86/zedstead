@@ -36,6 +36,7 @@ import { useFocusTrap } from './useFocusTrap.js'
 import { useGuide } from '../guide.jsx'
 import { QUICK_GUIDE_URL } from '../routes.js'
 import { useJobs } from '../jobs'
+import { tabParam } from '../urlTabs.js'
 import { roleAtLeast, useRole } from '../role.jsx'
 import {
   DOCTOR,
@@ -366,7 +367,7 @@ export default function GuideDrawer() {
                     {step.modTabs && (
                       <dl className="guide-defs">
                         {MOD_TABS.filter((t) => modTabHelp[t]).map((t) => {
-                          const link = stepLink(`mods?tab=${encodeURIComponent(t)}`, modTabLabel(t))
+                          const link = stepLink(`mods?tab=${tabParam(t)}`, modTabLabel(t))
                           return (
                             <div className="guide-def" key={t}>
                               <dt>

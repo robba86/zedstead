@@ -38,7 +38,7 @@ MAPS = "/maps"
 CLEANUP_TRADERPLUS = "/cleanup#reset-traderplus"
 ECONOMYCORE = "/configs/economycore"
 ANALYSIS = "/analysis"
-ANALYSIS_LOGS = "/analysis?tab=Server+logs"
+ANALYSIS_LOGS = "/analysis?tab=Server-logs"
 # Config editors a log finding can point at (``/configs/:id`` — the ids are the
 # EditorSpec ids in app/web/editors/). ``CONFIG_ECONOMYCORE`` is the same route
 # as ``ECONOMYCORE`` above under the naming the newer callers use; both stay so

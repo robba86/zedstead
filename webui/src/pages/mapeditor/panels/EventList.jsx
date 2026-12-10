@@ -155,9 +155,10 @@ function EventCategory({ name, events, matches, filtering, onToggleAdd }) {
   )
 }
 
-export default function EventList() {
+// `query` and `setQuery` come from SpawnsTab, so the filter outlives a visit
+// to an event's detail view.
+export default function EventList({ query, setQuery }) {
   const { spawns, ui, dispatch, url } = useEditor()
-  const [query, setQuery] = useState('')
   const [creating, setCreating] = useState(false)
 
   const categories = useMemo(() => {

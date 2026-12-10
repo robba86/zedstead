@@ -651,10 +651,13 @@
   transition: border-color 0.15s, color 0.15s;
 }
 
+/* A text button is an action, not a hint: normal text, so it never reads as
+   disabled next to the grey icon buttons (R91). */
 .me-link-btn-text {
   width: auto;
   padding: 0 6px;
   font-size: 11px;
+  color: var(--text);
 }
 
 .me-link-btn:hover,

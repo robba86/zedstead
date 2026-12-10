@@ -89,8 +89,31 @@ def test_check_port_in_use_by_foreign_process(monkeypatch, sample_config):
     _patch_socket(monkeypatch, fail_binds=999)
     monkeypatch.setattr("app.server.service_control.is_server_running", lambda config=None: False)
     monkeypatch.setattr("app.server.service_control.is_dayz_process_running", lambda config=None: False)
+    monkeypatch.setattr(doctor, "_local_game_server_name", lambda config: None)
     _label, ok, detail = doctor._check_port(sample_config)
-    assert ok is False and "another (non-DayZ) process" in detail
+    assert ok is False and detail.endswith("in use by another process")
+
+
+def test_check_port_held_by_an_unseen_dayz_server(monkeypatch, sample_config):
+    """A server in another container answers A2S though pgrep cannot see it
+    (R72): the row names it and says that Status and RCon reach it."""
+    from app.monitoring.a2s_monitor import ServerQueryResult
+
+    _patch_socket(monkeypatch, fail_binds=999)
+    monkeypatch.setattr("app.server.service_control.is_server_running", lambda config=None: False)
+    monkeypatch.setattr("app.server.service_control.is_dayz_process_running", lambda config=None: False)
+    asked = []
+
+    def fake_query(ip, port, timeout=3.0):
+        asked.append((ip, port, timeout))
+        return ServerQueryResult(online=True, server_name="Namalsk test")
+
+    monkeypatch.setattr("app.monitoring.a2s_monitor.query_server_sync", fake_query)
+    _label, ok, detail = doctor._check_port(sample_config)
+    assert ok is False
+    assert 'another DayZ server on this machine ("Namalsk test")' in detail
+    assert "RCon then reach that server" in detail
+    assert asked and asked[0][0] == "127.0.0.1" and asked[0][2] == 1.0
 
 
 # ---------------------------------------------------------------------------

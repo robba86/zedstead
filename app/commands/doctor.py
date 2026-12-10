@@ -491,11 +491,33 @@ def _check_port(config: DayzConfig) -> CheckResult:
             f"Port {port} in use by a DayZ server started from another directory "
             "(another instance's?) — see `zsm instances list`",
         )
+    other = _local_game_server_name(config)
+    if other is not None:
+        named = f' ("{other}")' if other else ""
+        return (
+            "Server port",
+            False,
+            f"Port {port} in use by another DayZ server on this machine{named}. "
+            "Zedstead cannot see its process (another container or user). "
+            "Status, players and RCon then reach that server. "
+            "Give this instance other ports in Configs → Run Command.",
+        )
     return (
         "Server port",
         False,
-        f"Port {port} in use by another (non-DayZ) process",
+        f"Port {port} in use by another process",
     )
+
+
+def _local_game_server_name(config: DayzConfig) -> str | None:
+    """The name of a game server that answers A2S on this machine's query
+    port, or None when nothing answers (R72). A server in another container
+    or owned by another user holds the port while ``pgrep`` cannot see it."""
+    from app.monitoring.a2s_monitor import query_server_sync
+    from app.server.server_status import get_steam_query_port
+
+    result = query_server_sync("127.0.0.1", get_steam_query_port(config), timeout=1.0)
+    return result.server_name if result.online else None
 
 
 def _rcon_reachable_note(config: DayzConfig) -> str:

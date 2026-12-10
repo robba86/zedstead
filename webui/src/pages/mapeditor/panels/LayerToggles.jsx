@@ -11,7 +11,7 @@ import ListSection from '../../../components/ListSection.jsx'
 import SectionHeightHandle from './SectionHeightHandle.jsx'
 import useStoredOpen from '../state/useStoredOpen.js'
 import { useEditor } from '../state/MapEditorProvider'
-import { HIDDEN_LAYERS } from '../state/urlState.js'
+import { HIDDEN_LAYERS, LAYER_TABS } from '../state/urlState.js'
 import CollisionPanel from './CollisionPanel.jsx'
 import LootPanel from './LootPanel.jsx'
 import OwnMapImage from './OwnMapImage.jsx'
@@ -23,15 +23,6 @@ const OPEN_KEY = 'zsm.mapeditor.layers.open'
 const BASE_OPEN_KEY = 'zsm.mapeditor.basemap.open'
 
 // Tooltip copy is lifted verbatim from the old editor's data-tippy-content.
-// Layers that own a sidebar tab: ticking one jumps to the tab that edits it,
-// so the layer you just switched on is the one the panel is showing.
-const LAYER_TABS = {
-  spawns: 'spawns',
-  playerspawns: 'player-spawns',
-  traders: 'traders',
-  objects: 'mod-items',
-}
-
 const ALL_LAYERS = [
   {
     key: 'locations',

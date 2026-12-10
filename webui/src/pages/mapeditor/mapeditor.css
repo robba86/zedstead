@@ -1502,6 +1502,8 @@
 
 .spawn-icon-wrapper,
 .player-spawn-icon-wrapper {
+  /* --ps-shift: a sideways nudge where two sections share a point (R90). */
+  margin-left: calc((var(--icon-size) + var(--icon-padding) * 2) / -2 + var(--ps-shift, 0px)) !important;
   background: #ffffff;
   border-radius: 50%;
   filter: none !important;

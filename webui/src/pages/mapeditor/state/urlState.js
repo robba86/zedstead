@@ -55,6 +55,19 @@ export const LAYER_KEYS = [
 // The sidebar's Edit tabs (?tab=). `mod-items` is panels/ModItemsTab.jsx.
 export const TABS = ['spawns', 'player-spawns', 'traders', 'mod-items']
 
+// The layer each Edit tab edits. Switching the layer on opens its tab, and
+// opening the tab switches its layer on (R90), so the tab never edits a
+// layer that the map does not draw.
+export const LAYER_TABS = {
+  spawns: 'spawns',
+  playerspawns: 'player-spawns',
+  traders: 'traders',
+  objects: 'mod-items',
+}
+export const TAB_LAYERS = Object.fromEntries(
+  Object.entries(LAYER_TABS).map(([layer, tab]) => [tab, layer])
+)
+
 // The older one-ground value (plans/69, plans/70): the map image, the
 // terrain map, or nothing. It is still read, so old links open as they did,
 // and the first switch click replaces it with ?img= and ?ter=. "buildings" is

@@ -9,7 +9,7 @@ import CountBadge from '../../../components/CountBadge.jsx'
 import FoldCaret from '../../../components/FoldCaret.jsx'
 import { tooltipAttrs } from '../../../components/Tooltip.jsx'
 import { useEditor } from '../state/MapEditorProvider'
-import { TABS } from '../state/urlState'
+import { TABS, TAB_LAYERS } from '../state/urlState'
 import useStoredOpen from '../state/useStoredOpen.js'
 import ExpandButton from './ExpandButton.jsx'
 import HelpDialog from './HelpDialog.jsx'
@@ -248,7 +248,8 @@ export default function LeftPanel({ children }) {
                   type="button"
                   className={`me-tab${url.tab === tab ? ' active' : ''}`}
                   disabled={disabled}
-                  onClick={() => url.setTab(tab)}
+                  // The tab's layer comes on with it, in one URL update (R90).
+                  onClick={() => url.setLayerAndTab(TAB_LAYERS[tab], true, tab)}
                   aria-label={meta.label}
                   // The name as a tip too: a narrow panel shows only the icons.
                   data-tooltip-id="app-tip"

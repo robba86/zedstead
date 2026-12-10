@@ -49,6 +49,28 @@ function createSectionIcon(section) {
   })
 }
 
+// The sections at each point, in list order: `${lat},${lng}` → [section, ...].
+function sharedPoints(playerSpawns) {
+  const at = new Map()
+  for (const section of playerSpawns || []) {
+    for (const group of section.groups) {
+      for (const pos of group.positions) {
+        const key = `${pos.lat},${pos.lng}`
+        const list = at.get(key) || []
+        if (!list.includes(section.section)) list.push(section.section)
+        at.set(key, list)
+      }
+    }
+  }
+  return at
+}
+
+// Where two sections share one point (stock missions put hoppers and
+// travellers on the same spots), the markers sit side by side, this many
+// pixels apart, instead of one hiding the other (R90). The CSS margin of
+// .player-spawn-icon-wrapper adds --ps-shift.
+const SHARED_GAP = 12
+
 export function usePlayerSpawnLayer(
   map,
   playerSpawns,
@@ -77,6 +99,11 @@ export function usePlayerSpawnLayer(
     selection?.reset()
 
     const built = new Map()
+    const shared = sharedPoints(playerSpawns)
+    const shiftFor = (section, pos) => {
+      const list = shared.get(`${pos.lat},${pos.lng}`) || [section]
+      return (list.indexOf(section) - (list.length - 1) / 2) * SHARED_GAP
+    }
     for (const section of playerSpawns || []) {
       const icon = createSectionIcon(section.section)
       const sectionLayer = L.layerGroup()
@@ -105,6 +132,12 @@ export function usePlayerSpawnLayer(
             del: () => meApi.del(path),
           }
           setMeta(marker, meta)
+          const shift = shiftFor(section.section, pos)
+          if (shift) {
+            marker.on('add', () =>
+              marker.getElement()?.style.setProperty('--ps-shift', `${shift}px`)
+            )
+          }
 
           bindTextTooltip(
             marker,

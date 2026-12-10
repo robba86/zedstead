@@ -24,6 +24,9 @@ const SPECIAL_IDS = { '-2': 'ATM / Bank', '-1': 'Special' }
 
 const HINTS = {
   name: 'Survivor model OR static object classname (e.g. SurvivorM_Peter, Land_Survivors_BankATM). Static objects let you "place" an NPC as a prop — the ATM trader (Id -2) typically uses one. The dropdown lists classnames already in use; pick "Custom…" to type a new one.',
+  // The label is a bare "Id": "(stock/categories)" is one unbreakable word
+  // that ran into the picker in a 48 px label column (R92).
+  id: "The trader's stock: the categories it sells, from the TraderPlus config. Each choice shows an id with its first categories.",
   x: 'Trader world X (west-east). Use izurvive.com to look up coordinates by clicking on the map.',
   y: 'NPC vertical position (height). Often left at 0 — DayZ snaps NPCs to terrain. Override only for traders on elevated platforms (e.g. building rooftops, ship decks).',
   z: 'Trader world Z (south-north). Use izurvive.com to look up coordinates by clicking on the map.',
@@ -149,7 +152,13 @@ export default function TraderNpcPopup({ trader, allTraders, traderIds, onClose 
           </div>
         )}
         <div className="popup-field">
-          <label className="popup-field-label">Id (stock/categories)</label>
+          <label
+            className="popup-field-label"
+            data-tooltip-id="app-tip"
+            data-tooltip-content={HINTS.id}
+          >
+            Id
+          </label>
           <Select
             className="popup-input"
             aria-label="Id (stock/categories)"

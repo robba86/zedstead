@@ -306,6 +306,7 @@ export default function SchedulerPage() {
       resetForm()
       setTab('Tasks')
       loadSchedule()
+      applyTimers()
     } catch (err) {
       pushToast(err.message || 'Failed to save task', 'error')
     }
@@ -319,6 +320,7 @@ export default function SchedulerPage() {
       // The open edit form sends `enabled` on Save, which undid this toggle.
       if (task.id === editingId) setFormEnabled(!task.enabled)
       loadSchedule()
+      applyTimers()
     } catch (err) {
       pushToast(err.message || 'Failed to update task', 'error')
     }
@@ -331,20 +333,15 @@ export default function SchedulerPage() {
       await api.del(`/api/schedule/${encodeURIComponent(id)}`)
       if (editingId === id) resetForm()
       loadSchedule()
+      applyTimers()
     } catch (err) {
       pushToast(err.message || 'Failed to remove task', 'error')
     }
   }
 
-  // Install writes systemd units, so it asks first, as Remove does.
-  async function handleInstallTimers() {
-    const ok = await confirm({
-      title: 'Install timers?',
-      message:
-        'Writes a timer for the tasks in the list and registers it with the system, so the tasks run on their schedule from now on.',
-      confirmLabel: 'Install timers',
-    })
-    if (!ok) return
+  // Starts the Install timers job, which brings the timers in line with the
+  // task list (it also removes the timers of deleted tasks).
+  async function startInstallTimers() {
     try {
       await startJob({
         endpoint: '/api/schedule/install-timers',
@@ -357,6 +354,24 @@ export default function SchedulerPage() {
     } catch (err) {
       pushToast(err.message || 'Failed to install timers', 'error')
     }
+  }
+
+  // Install writes systemd units, so it asks first, as Remove does.
+  async function handleInstallTimers() {
+    const ok = await confirm({
+      title: 'Install timers?',
+      message:
+        'Writes a timer for the tasks in the list and registers it with the system, so the tasks run on their schedule from now on.',
+      confirmLabel: 'Install timers',
+    })
+    if (ok) startInstallTimers()
+  }
+
+  // R74: after Save, Enable or Remove, the timers follow the task list at
+  // once when this box installs them without a password. Otherwise the
+  // banner says that a task runs only after its timer is installed.
+  function applyTimers() {
+    if (info.has_systemd && privilegedOk) startInstallTimers()
   }
 
   async function handleRemoveTimers() {
@@ -427,7 +442,7 @@ export default function SchedulerPage() {
 
       {outOfDate.length > 0 && (
         <div className="banner banner-warning">
-          Timers are out of date ({outOfDate.join(', ')}) — Install timers to apply your changes.{' '}
+          Timers are out of date ({outOfDate.join(', ')}). A new or changed task runs only after you install its timer.{' '}
           <button
             className="btn btn-ghost btn-small"
             disabled={!privilegedOk}

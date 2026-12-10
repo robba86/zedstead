@@ -75,23 +75,22 @@ A bug that breaks a server or loses data does not wait for this list: report it 
 65. R66 **Download mods without installing them - `zsm mods download <id>...` (and a Launcher list file) fetches Workshop items into the workshop folder, leaving the mod list and server dir untouched**
 66. R68 **Text config class names skip forward declarations - `_extract_class_names_text` counts `class MilitaryBelt;` as a class the mod defines, unlike the binary reader**
 67. R69 **A hand-placed mod folder survives `zsm mods copy` - `zsm mods add @Name` without a Workshop ID makes a non-local entry, so `remove_server_mods` moves its folder into `.zsm-mod-rollback` and nothing copies it back; mark such a mod local or warn at add time**
-68. R74 **Tasks added through the API leave timers uninstalled - the Scheduler then says "Timers are out of date (2 not installed)"; install them on add, or say why not**
-69. R76 **Quick setup with no tested mod set - on a map where no mod set passed a boot test the mod step is empty with no word why**
-70. R78 **Bulk and Fill versions look like single saves - Versions and Change history label them "Editor save"; name them "Bulk multiply" and "Fill"**
-71. R80 **Config editor header details - the breadcrumb shows "Types.xml" in one editor and lowercase "globals" in another; the Raw and Versions tabs drop the About and docs buttons; a diff in Versions leaves a large empty gap above it; Change history reads "Version restored … before restore to v1"**
-72. R81 **TraderPlus cards contradict their banner - the cards say "stored in Zedstead's config.json" while the banner says the files come from the TraderPlus mod**
-73. R82 **Custom config counts a replaced file as Active - after a take over the summary still reads "1 Active · 1 Off"**
-74. R83 **Status pills in Title Case - "Replaced By Your Copy" and "Merged Vs Yours" break the sentence case of the rest of the UI**
-75. R84 **The read-only table of a mod file looks editable - its values sit in input-like boxes**
-76. R85 **Service install refuses after a mod list restore - the restored list changes `-mod=`, so `zsm service install` reads the unit as edited by hand; `zsm -y service generate` fixes it, plain `generate` only prints a preview**
-77. R86 **Server log analysis flags vanilla classes - AKM, AK101, M4A1 and others show as "types.xml entry has no such class ×22"**
-78. R88 **The open panel misses `zsm settings set` - a change in config.json from the terminal is not picked up until the panel restarts**
-79. R90 **Map editor layer links - the Base map Buildings switch also opens the Loot finder in Building mode; the Players tab does not turn on the Player Spawns layer (the reverse works) and hopper markers hide under traveller markers; `/map-editor?layers=spawns` opened fresh draws every event while every row shows unticked**
-80. R91 **Map editor event detail - Back clears the filter text, and the "Save as manual XML file" button looks disabled**
-81. R92 **Trader popup label overlap - "Id (stock/categories)" runs into its picker box**
-82. R93 **Presets tab URL uses the label - `?tab=Quick+Tweaks` instead of a slug like other pages**
-83. R95 **Weather presets on a stock mission do nothing until Enable Weather - stock cfgweather.xml has enable="0"; say so on the preset or offer to enable it on apply**
-84. R96 **TraderPlus install adds 4 items with no types entry - the agent that recorded the Map editor series saw this after the install; find the 4 classes and add types entries or say why they need none**
+68. R76 **Quick setup with no tested mod set - on a map where no mod set passed a boot test the mod step is empty with no word why**
+69. R78 **Bulk and Fill versions look like single saves - Versions and Change history label them "Editor save"; name them "Bulk multiply" and "Fill"**
+70. R80 **Config editor header details - the breadcrumb shows "Types.xml" in one editor and lowercase "globals" in another; the Raw and Versions tabs drop the About and docs buttons; a diff in Versions leaves a large empty gap above it; Change history reads "Version restored … before restore to v1"**
+71. R81 **TraderPlus cards contradict their banner - the cards say "stored in Zedstead's config.json" while the banner says the files come from the TraderPlus mod**
+72. R82 **Custom config counts a replaced file as Active - after a take over the summary still reads "1 Active · 1 Off"**
+73. R83 **Status pills in Title Case - "Replaced By Your Copy" and "Merged Vs Yours" break the sentence case of the rest of the UI**
+74. R84 **The read-only table of a mod file looks editable - its values sit in input-like boxes**
+75. R85 **Service install refuses after a mod list restore - the restored list changes `-mod=`, so `zsm service install` reads the unit as edited by hand; `zsm -y service generate` fixes it, plain `generate` only prints a preview**
+76. R86 **Server log analysis flags vanilla classes - AKM, AK101, M4A1 and others show as "types.xml entry has no such class ×22"**
+77. R88 **The open panel misses `zsm settings set` - a change in config.json from the terminal is not picked up until the panel restarts**
+78. R90 **Map editor layer links - the Base map Buildings switch also opens the Loot finder in Building mode; the Players tab does not turn on the Player Spawns layer (the reverse works) and hopper markers hide under traveller markers; `/map-editor?layers=spawns` opened fresh draws every event while every row shows unticked**
+79. R91 **Map editor event detail - Back clears the filter text, and the "Save as manual XML file" button looks disabled**
+80. R92 **Trader popup label overlap - "Id (stock/categories)" runs into its picker box**
+81. R93 **Presets tab URL uses the label - `?tab=Quick+Tweaks` instead of a slug like other pages**
+82. R95 **Weather presets on a stock mission do nothing until Enable Weather - stock cfgweather.xml has enable="0"; say so on the preset or offer to enable it on apply**
+83. R96 **TraderPlus install adds 4 items with no types entry - the agent that recorded the Map editor series saw this after the install; find the 4 classes and add types entries or say why they need none**
 
 ## Not planned
 

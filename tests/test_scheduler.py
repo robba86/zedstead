@@ -101,6 +101,16 @@ class TestScheduledTask:
         display = task.next_run_display
         assert isinstance(display, str)
 
+    def test_next_run_display_under_a_minute(self, monkeypatch):
+        """A task due in under 60 s says "under 1m", never "0m" (R73)."""
+        from datetime import datetime
+
+        from app.server import scheduler as sched
+
+        monkeypatch.setattr(sched, "cron_now", lambda: datetime(2026, 12, 10, 3, 59, 30))
+        task = ScheduledTask(id="t1", task_type="restart", cron="0 4 * * *")
+        assert task.next_run_display == "under 1m"
+
     def test_unknown_extra_fields_ignored(self):
         task = ScheduledTask.from_dict({
             "id": "t1", "task_type": "restart", "cron": "0 4 * * *",

@@ -28,6 +28,17 @@ export function formatNextRestart(minutes) {
   return `in ${Math.floor(minutes / 1440)}d ${Math.floor((minutes % 1440) / 60)}h`
 }
 
+// A task's "Next run" (R73): computed from the cron alone, so it is only a
+// promise when the timer on disk is the one the task describes. `state` is
+// scheduler.timer_install_state's value; unknown state (no systemd to read)
+// keeps the computed time. The Scheduler page and the Dashboard tile share it.
+export function nextRunText(task, state) {
+  if (!state || state === 'installed') return task.next_run_display
+  if (state === 'disabled') return '—'
+  if (state === 'missing') return '— (timer not installed)'
+  return '— (reinstall to apply)'
+}
+
 export function formatBytes(n) {
   if (!n && n !== 0) return '—'
   const units = ['B', 'KB', 'MB', 'GB']

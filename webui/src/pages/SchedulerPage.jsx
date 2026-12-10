@@ -13,6 +13,7 @@ import { useJobs } from '../jobs'
 import { useUrlTabs } from '../urlTabs.js'
 import { SCHEDULER_TABS as TABS } from '../pageTabs.js'
 import PanelNote from '../components/PanelNote.jsx'
+import { nextRunText } from '../format.js'
 import Tabs from '../components/Tabs.jsx'
 import { useConfirm } from '../components/useConfirm.jsx'
 
@@ -113,16 +114,6 @@ const TIMER_STATE_LABELS = {
   outdated: 'Needs reinstall',
   missing: 'Not installed',
   disabled: 'Off',
-}
-
-// "Next run" is computed from the cron alone, so it is only a promise when
-// the timer on disk is the one the task describes. Unknown state (no
-// systemd to read) keeps the computed time.
-function nextRunText(task, state) {
-  if (!state || state === 'installed') return task.next_run_display
-  if (state === 'disabled') return '—'
-  if (state === 'missing') return '— (timer not installed)'
-  return '— (reinstall to apply)'
 }
 
 export default function SchedulerPage() {

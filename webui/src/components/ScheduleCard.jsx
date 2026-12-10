@@ -9,6 +9,7 @@ import TileSkeleton from './Skeleton.jsx'
 import TileStats from './TileStats.jsx'
 import { tooltipAttrs } from './Tooltip.jsx'
 import PanelNote from './PanelNote.jsx'
+import { nextRunText } from '../format.js'
 
 // Dashboard tile: the scheduled tasks and when they next run. `description`
 // (a human-readable cron) and `next_run_display` are computed by GET /api/schedule
@@ -17,12 +18,15 @@ const MAX_SHOWN = 6
 
 export default function ScheduleCard() {
   const [tasks, setTasks] = useState(null)
+  // Per task: installed / outdated / missing / disabled. Empty = unknown.
+  const [installState, setInstallState] = useState({})
   const [failed, setFailed] = useState(false)
 
   const load = useCallback(async () => {
     try {
       const data = await api.get('/api/schedule')
       setTasks(data.tasks || [])
+      setInstallState(data.install_state || {})
       setFailed(false)
     } catch {
       setFailed(true)
@@ -73,7 +77,7 @@ export default function ScheduleCard() {
                     {t.id}
                   </span>
                   <span className="tile-list-meta">
-                    {t.enabled ? t.next_run_display || t.cron : 'disabled'}
+                    {t.enabled ? nextRunText(t, installState[t.id]) || t.cron : 'disabled'}
                   </span>
                 </li>
               ))}

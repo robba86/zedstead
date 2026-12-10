@@ -171,6 +171,8 @@ class ScheduledTask:
         secs = int(delta.total_seconds())
         if secs < 0:
             return "now"
+        if secs < 60:
+            return "under 1m"  # never "0m" (R73)
         if secs < 3600:
             return f"{secs // 60}m"
         if secs < 86400:

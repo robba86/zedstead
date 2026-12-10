@@ -274,7 +274,7 @@ def restore(file_path: Path, version: int, *, store: Path | None = None) -> bool
         # Snapshot current state before restoring (so restore is undoable)
         if file_path.is_file():
             snapshot(
-                file_path, trigger="pre_restore", note=f"before restore to v{version}", store=store,
+                file_path, trigger="pre_restore", note=f"to v{version}", store=store,
             )
         shutil.copy2(held, file_path)
         note_written(file_path)

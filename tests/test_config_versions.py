@@ -191,6 +191,8 @@ class TestRestore:
         idx = load_index(_store())
         versions = idx.get_versions("types.xml")
         assert any(e.trigger == "pre_restore" for e in versions)
+        # Change history reads "Version restored" over this note (R80).
+        assert [e.note for e in versions if e.trigger == "pre_restore"] == ["to v1"]
 
     def test_restore_nonexistent_version(self, xml_file: Path):
         from app.shared.config_versions import restore

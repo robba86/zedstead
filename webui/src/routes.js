@@ -99,7 +99,7 @@ export const ROUTES = [
   // Types.xml and TraderPlus Prices open in ConfigsPage's drawer like any
   // /configs/:id editor (plans/91). Their entries stay for the breadcrumb's
   // name, which /configs/:id would spell as the bare id.
-  { path: "/configs/types", label: "Types.xml", parent: "/configs", minRole: "viewer" },
+  { path: "/configs/types", label: "Types", parent: "/configs", minRole: "viewer" },
   { path: "/configs/tp-price", label: "TraderPlus Prices", parent: "/configs", minRole: "viewer" },
   { path: "/configs/:id", label: (params) => params.id, parent: "/configs", minRole: "viewer" },
   { path: "/update", label: "Update", nav: true, icon: HiOutlineArrowPath, minRole: "admin" },

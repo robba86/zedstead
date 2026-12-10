@@ -9882,9 +9882,12 @@ details[open] > summary > .fold-caret {
 
 /* One file's versions (FileVersions.jsx): a config
    editor's Versions tab. In the editor drawer the table keeps its own height,
-   not the 320px a file's table gets. */
-.side-drawer-editor .side-drawer-body .file-versions-wrap {
+   not the 320px a file's table gets, and it does not grow: a grown table
+   left a gap above the diff below it (R80). The doubled class outranks the
+   :is() rule that sets the 320px. */
+.side-drawer-editor .side-drawer-body .data-table-wrap.file-versions-wrap {
   min-height: 0;
+  flex: none;
 }
 
 .file-versions-trigger {

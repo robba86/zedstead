@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { useCrumbTitle } from '../crumbTitle.js'
 import { useSearchPrefill } from '../useSearchPrefill.js'
 import {
   HiOutlineDocumentPlus,
@@ -112,6 +113,10 @@ export default function ConfigEditorDrawer({ id, title, storageKey, onClose }) {
   )
 
   const [meta, setMeta] = useState(null) // { title, kind, raw, targets }
+  // The breadcrumb names the file as the drawer's title does ("Globals",
+  // "Types"), not by its URL id ("globals") (R80).
+  const { pathname } = useLocation()
+  useCrumbTitle(pathname, meta?.title || title || '')
 
   // The generic Edit view's state (the payload is named `basic` from when its
   // tab was called Basic).

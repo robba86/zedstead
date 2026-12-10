@@ -1022,7 +1022,9 @@ export default function ModXmlPage({ embedded = false, editorOpen = false, onClo
   )
 
   const count = (pred) => live.filter(pred).length
-  const active = count((r) => r.link || r.status === 'linked' || r.status === 'merged')
+  // A file you took over is yours now, not the mod's: its own pill (R82).
+  const replaced = count((r) => r.link)
+  const active = count((r) => !r.link && (r.status === 'linked' || r.status === 'merged'))
   const off = count((r) => !r.link && (r.state || r.status === 'disabled'))
   const pending = count((r) => !r.link && !r.state && r.status === 'no_target')
   const mods = new Set(live.map((r) => r.mod).filter(Boolean)).size
@@ -1089,6 +1091,16 @@ export default function ModXmlPage({ embedded = false, editorOpen = false, onClo
           </span>
           <span className="modxml-pills">
             <span className={pillClass('ok')}>{active} active</span>
+            {replaced > 0 && (
+              <button
+                type="button"
+                className={pillClass('muted')}
+                onClick={() => setQuery('Replaced by your copy')}
+                {...tooltipAttrs('Show them. Your manual XML file applies in place of the mod’s file.')}
+              >
+                {replaced} replaced by your copy
+              </button>
+            )}
             {off > 0 && <span className={pillClass('muted')}>{off} off</span>}
             {pending > 0 && (
               <button

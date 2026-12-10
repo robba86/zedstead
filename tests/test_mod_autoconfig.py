@@ -547,6 +547,19 @@ def test_undo_deletes_the_new_auto_file(sample_config, loot_mission):
         loot_budget.undo_last(sample_config)
 
 
+def test_no_undo_is_offered_once_the_auto_file_is_deleted(sample_config, loot_mission):
+    """R89: after the admin deletes the auto file, Undo would change nothing."""
+    from app.ops import loot_budget
+
+    preview = mod_autoconfig.build(sample_config, MOD, fetch_description=_no_workshop)
+    mod_autoconfig.apply(sample_config, preview)
+    manual = sample_config.paths.custom_xml_dir
+    assert loot_budget.last_undo(manual_dir=manual) is not None
+    xml_manual.delete_file(preview.file_id, manual_dir=manual,
+                           server_dir=sample_config.server_dir_path, mission=loot_mission.name)
+    assert loot_budget.last_undo(manual_dir=manual) is None
+
+
 def test_raise_vanilla_writes_its_own_file_and_keeps_the_mod(sample_config, loot_mission):
     from app.ops import loot_budget
 

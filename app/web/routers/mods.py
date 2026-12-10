@@ -948,6 +948,8 @@ async def loot_balance_undo(state: WebState = Depends(get_state)) -> dict:
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
     await state.hub.broadcast({"type": "configs_changed"})
+    # The Mods page row counts the auto files: it reloads on mods_changed.
+    await state.hub.broadcast({"type": "mods_changed"})
     return {"files": files}
 
 

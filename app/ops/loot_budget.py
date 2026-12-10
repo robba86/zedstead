@@ -1081,15 +1081,22 @@ def record_undo(manual_dir: Path, before: dict[str, str | None], summary: str) -
 
 
 def last_undo(*, manual_dir: Path) -> dict | None:
-    """The undo `record_undo` kept, or None."""
+    """The undo `record_undo` kept, or None. None too when every file it
+    names is gone (the admin deleted the auto file): `undo_last` would then
+    change nothing, so the card offers no Undo (R89)."""
     from app.shared.json_utils import load_json
+    from app.xml import xml_manual
 
     path = manual_dir / UNDO_FILE
     try:
         data = load_json(path) if path.exists() else None
     except (OSError, ValueError):
         return None
-    return data if isinstance(data, dict) and isinstance(data.get("files"), dict) else None
+    if not (isinstance(data, dict) and isinstance(data.get("files"), dict)):
+        return None
+    if not any(xml_manual.get_file(fid, manual_dir=manual_dir) is not None for fid in data["files"]):
+        return None
+    return data
 
 
 def undo_last(config) -> list[str]:

@@ -14,6 +14,13 @@ import PanelNote from '../components/PanelNote.jsx'
 import Tabs from '../components/Tabs.jsx'
 import { useConfirm } from '../components/useConfirm.jsx'
 
+// The toast after an apply or a reset: a run that changed no file says so,
+// instead of "0 file(s) changed" (R94).
+function appliedText(verb, name, count) {
+  if (count === 0) return `${name}: no file changed, the values were already set.`
+  return `${verb} ${name}: ${count} ${count === 1 ? 'file' : 'files'} changed.`
+}
+
 // A card starts on the tier the files are on now. Null from the server means
 // that no tier matches (Custom), and Apply stays off until the admin picks one.
 // A server with no mission to read starts on 1x, wherever the ladder puts it:
@@ -72,7 +79,7 @@ export default function PresetsPage() {
     if (!ok) return
     try {
       const data = await api.post(`/api/presets/${preset.id}/apply`)
-      pushToast(`Applied ${preset.name} — ${data.modified.length} file(s) changed.`, 'info')
+      pushToast(appliedText('Applied', preset.name, data.modified.length), 'info')
       setPreview(null)
       setPreviewId(null)
     } catch (err) {
@@ -119,7 +126,7 @@ export default function PresetsPage() {
     if (variant) body.variant = variant
     try {
       const data = await api.post(`/api/tweaks/${tweak.id}`, body)
-      pushToast(`Applied ${tweak.name} — ${data.modified.length} file(s) changed.`, 'info')
+      pushToast(appliedText('Applied', tweak.name, data.modified.length), 'info')
       load()
     } catch (err) {
       pushToast(err.message || 'Tweak failed', 'error')
@@ -133,7 +140,7 @@ export default function PresetsPage() {
       if (data.modified.length === 0) {
         pushToast(`${tweak.name} is already at its defaults.`, 'info')
       } else {
-        pushToast(`Reset ${tweak.name} — ${data.modified.length} file(s) changed.`, 'info')
+        pushToast(appliedText('Reset', tweak.name, data.modified.length), 'info')
       }
       setTierMultiplier((prev) => {
         const next = { ...prev }

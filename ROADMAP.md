@@ -75,17 +75,16 @@ A bug that breaks a server or loses data does not wait for this list: report it 
 65. R66 **Download mods without installing them - `zsm mods download <id>...` (and a Launcher list file) fetches Workshop items into the workshop folder, leaving the mod list and server dir untouched**
 66. R68 **Text config class names skip forward declarations - `_extract_class_names_text` counts `class MilitaryBelt;` as a class the mod defines, unlike the binary reader**
 67. R69 **A hand-placed mod folder survives `zsm mods copy` - `zsm mods add @Name` without a Workshop ID makes a non-local entry, so `remove_server_mods` moves its folder into `.zsm-mod-rollback` and nothing copies it back; mark such a mod local or warn at add time**
-68. R83 **Status pills in Title Case - "Replaced By Your Copy" and "Merged Vs Yours" break the sentence case of the rest of the UI**
-69. R84 **The read-only table of a mod file looks editable - its values sit in input-like boxes**
-70. R85 **Service install refuses after a mod list restore - the restored list changes `-mod=`, so `zsm service install` reads the unit as edited by hand; `zsm -y service generate` fixes it, plain `generate` only prints a preview**
-71. R86 **Server log analysis flags vanilla classes - AKM, AK101, M4A1 and others show as "types.xml entry has no such class ×22"**
-72. R88 **The open panel misses `zsm settings set` - a change in config.json from the terminal is not picked up until the panel restarts**
-73. R90 **Map editor layer links - the Base map Buildings switch also opens the Loot finder in Building mode; the Players tab does not turn on the Player Spawns layer (the reverse works) and hopper markers hide under traveller markers; `/map-editor?layers=spawns` opened fresh draws every event while every row shows unticked**
-74. R91 **Map editor event detail - Back clears the filter text, and the "Save as manual XML file" button looks disabled**
-75. R92 **Trader popup label overlap - "Id (stock/categories)" runs into its picker box**
-76. R93 **Presets tab URL uses the label - `?tab=Quick+Tweaks` instead of a slug like other pages**
-77. R95 **Weather presets on a stock mission do nothing until Enable Weather - stock cfgweather.xml has enable="0"; say so on the preset or offer to enable it on apply**
-78. R96 **TraderPlus install adds 4 items with no types entry - the agent that recorded the Map editor series saw this after the install; find the 4 classes and add types entries or say why they need none**
+68. R84 **The read-only table of a mod file looks editable - its values sit in input-like boxes**
+69. R85 **Service install refuses after a mod list restore - the restored list changes `-mod=`, so `zsm service install` reads the unit as edited by hand; `zsm -y service generate` fixes it, plain `generate` only prints a preview**
+70. R86 **Server log analysis flags vanilla classes - AKM, AK101, M4A1 and others show as "types.xml entry has no such class ×22"**
+71. R88 **The open panel misses `zsm settings set` - a change in config.json from the terminal is not picked up until the panel restarts**
+72. R90 **Map editor layer links - the Base map Buildings switch also opens the Loot finder in Building mode; the Players tab does not turn on the Player Spawns layer (the reverse works) and hopper markers hide under traveller markers; `/map-editor?layers=spawns` opened fresh draws every event while every row shows unticked**
+73. R91 **Map editor event detail - Back clears the filter text, and the "Save as manual XML file" button looks disabled**
+74. R92 **Trader popup label overlap - "Id (stock/categories)" runs into its picker box**
+75. R93 **Presets tab URL uses the label - `?tab=Quick+Tweaks` instead of a slug like other pages**
+76. R95 **Weather presets on a stock mission do nothing until Enable Weather - stock cfgweather.xml has enable="0"; say so on the preset or offer to enable it on apply**
+77. R96 **TraderPlus install adds 4 items with no types entry - the agent that recorded the Map editor series saw this after the install; find the 4 classes and add types entries or say why they need none**
 
 ## Not planned
 

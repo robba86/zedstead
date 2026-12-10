@@ -3110,9 +3110,20 @@ input[type="file"]:not(:disabled):hover::file-selector-button {
   border-radius: 999px;
   font-size: 12px;
   font-weight: 600;
-  text-transform: capitalize;
   background: var(--bg-hover);
   color: var(--text-muted);
+  /* An inline block, so ::first-letter below applies: only the first letter
+     goes up ("Replaced by your copy", "Found"). `capitalize` made every word
+     Title Case (R83). A pill with an icon keeps the flex row. */
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.status-pill::first-letter {
+  text-transform: uppercase;
+}
+
+.status-pill:has(> svg) {
   display: inline-flex;
   align-items: center;
 }

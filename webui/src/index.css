@@ -11749,3 +11749,16 @@ details[open] > summary > .fold-caret {
   content-visibility: auto;
   contain-intrinsic-size: auto 200px;
 }
+
+/* A whole read-only table (TableEditor `readOnly`, a mod file on Custom
+   config): its values read as text, not as disabled input boxes (R84). */
+.data-table-readonly :is(.text-input, input, select, .select-trigger):disabled,
+.data-table-readonly .select-trigger[aria-disabled="true"] {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  padding-inline: 0;
+  opacity: 1;
+  color: var(--text);
+  cursor: text;
+}

@@ -664,7 +664,8 @@ export default function TableEditor({
         </p>
       </div>
       <div className="data-table-wrap">
-        <table className="data-table">
+        {/* A whole read-only table shows its values flat, not in boxes (R84). */}
+        <table className={`data-table${readOnly ? ' data-table-readonly' : ''}`}>
           <thead>
             <tr>
               {columns.map((col, i) => (

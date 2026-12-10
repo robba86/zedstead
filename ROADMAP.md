@@ -75,32 +75,26 @@ A bug that breaks a server or loses data does not wait for this list: report it 
 65. R66 **Download mods without installing them - `zsm mods download <id>...` (and a Launcher list file) fetches Workshop items into the workshop folder, leaving the mod list and server dir untouched**
 66. R68 **Text config class names skip forward declarations - `_extract_class_names_text` counts `class MilitaryBelt;` as a class the mod defines, unlike the binary reader**
 67. R69 **A hand-placed mod folder survives `zsm mods copy` - `zsm mods add @Name` without a Workshop ID makes a non-local entry, so `remove_server_mods` moves its folder into `.zsm-mod-rollback` and nothing copies it back; mark such a mod local or warn at add time**
-68. R70 **Job logs show the Steam account name - SteamCMD's `Logging in user '<name>'` line reaches the activity drawer and every install or update log, so a viewer role sees it; mask it like the password**
-69. R71 **Readable labels for the last snake_case texts - the Mission update conflict picker shows `mine`/`dayz`/`ask` and the Update merge card names `mission_update_conflict`; Backups names `backup_max_count` and `bundle_export_dir`; the Analysis Economy table shows rarity values such as `very_rare`**
-70. R72 **Doctor reads a running DayZ server as a non-DayZ process - its port check names the process `enfMain`, and it does not say when the port belongs to another DayZ server on the same host (then A2S and RCon reach that server)**
-71. R73 **Next restart and the Scheduled tasks tile disagree - the Dashboard tile counts down to an unscheduled task while the status bar shows "—"; right after Install timers a task due next minute shows "Next run 0m"**
-72. R74 **Tasks added through the API leave timers uninstalled - the Scheduler then says "Timers are out of date (2 not installed)"; install them on add, or say why not**
-73. R75 **Scheduler time zone text disagrees - the intro says "this machine's local time", the table says "the server's time (UTC)"**
-74. R76 **Quick setup with no tested mod set - on a map where no mod set passed a boot test the mod step is empty with no word why**
-75. R77 **Bulk multiplier keeps its value after Apply - a second Apply doubles again; reset the boxes to 1 after Apply**
-76. R78 **Bulk and Fill versions look like single saves - Versions and Change history label them "Editor save"; name them "Bulk multiply" and "Fill"**
-77. R79 **Fill toast counts filtered rows - "Filled 303 entries" counts the filter, not the rows that changed**
-78. R80 **Config editor header details - the breadcrumb shows "Types.xml" in one editor and lowercase "globals" in another; the Raw and Versions tabs drop the About and docs buttons; a diff in Versions leaves a large empty gap above it; Change history reads "Version restored … before restore to v1"**
-79. R81 **TraderPlus cards contradict their banner - the cards say "stored in Zedstead's config.json" while the banner says the files come from the TraderPlus mod**
-80. R82 **Custom config counts a replaced file as Active - after a take over the summary still reads "1 Active · 1 Off"**
-81. R83 **Status pills in Title Case - "Replaced By Your Copy" and "Merged Vs Yours" break the sentence case of the rest of the UI**
-82. R84 **The read-only table of a mod file looks editable - its values sit in input-like boxes**
-83. R85 **Service install refuses after a mod list restore - the restored list changes `-mod=`, so `zsm service install` reads the unit as edited by hand; `zsm -y service generate` fixes it, plain `generate` only prints a preview**
-84. R86 **Server log analysis flags vanilla classes - AKM, AK101, M4A1 and others show as "types.xml entry has no such class ×22"**
-85. R87 **A removed ban stays in `ban_metadata.json`**
-86. R88 **The open panel misses `zsm settings set` - a change in config.json from the terminal is not picked up until the panel restarts**
-87. R89 **Loot balance mod row after Undo - the row keeps "1 auto file" until a reload, and Undo last stays after the auto file is deleted**
-88. R90 **Map editor layer links - the Base map Buildings switch also opens the Loot finder in Building mode; the Players tab does not turn on the Player Spawns layer (the reverse works) and hopper markers hide under traveller markers; `/map-editor?layers=spawns` opened fresh draws every event while every row shows unticked**
-89. R91 **Map editor event detail - Back clears the filter text, and the "Save as manual XML file" button looks disabled**
-90. R92 **Trader popup label overlap - "Id (stock/categories)" runs into its picker box**
-91. R93 **Presets tab URL uses the label - `?tab=Quick+Tweaks` instead of a slug like other pages**
-92. R94 **A Quick Tweak already at its level says "Applied … 0 file(s) changed" - say that nothing changed**
-93. R95 **Weather presets on a stock mission do nothing until Enable Weather - stock cfgweather.xml has enable="0"; say so on the preset or offer to enable it on apply**
+68. R72 **Doctor reads a running DayZ server as a non-DayZ process - its port check names the process `enfMain`, and it does not say when the port belongs to another DayZ server on the same host (then A2S and RCon reach that server)**
+69. R73 **Next restart and the Scheduled tasks tile disagree - the Dashboard tile counts down to an unscheduled task while the status bar shows "—"; right after Install timers a task due next minute shows "Next run 0m"**
+70. R74 **Tasks added through the API leave timers uninstalled - the Scheduler then says "Timers are out of date (2 not installed)"; install them on add, or say why not**
+71. R76 **Quick setup with no tested mod set - on a map where no mod set passed a boot test the mod step is empty with no word why**
+72. R78 **Bulk and Fill versions look like single saves - Versions and Change history label them "Editor save"; name them "Bulk multiply" and "Fill"**
+73. R80 **Config editor header details - the breadcrumb shows "Types.xml" in one editor and lowercase "globals" in another; the Raw and Versions tabs drop the About and docs buttons; a diff in Versions leaves a large empty gap above it; Change history reads "Version restored … before restore to v1"**
+74. R81 **TraderPlus cards contradict their banner - the cards say "stored in Zedstead's config.json" while the banner says the files come from the TraderPlus mod**
+75. R82 **Custom config counts a replaced file as Active - after a take over the summary still reads "1 Active · 1 Off"**
+76. R83 **Status pills in Title Case - "Replaced By Your Copy" and "Merged Vs Yours" break the sentence case of the rest of the UI**
+77. R84 **The read-only table of a mod file looks editable - its values sit in input-like boxes**
+78. R85 **Service install refuses after a mod list restore - the restored list changes `-mod=`, so `zsm service install` reads the unit as edited by hand; `zsm -y service generate` fixes it, plain `generate` only prints a preview**
+79. R86 **Server log analysis flags vanilla classes - AKM, AK101, M4A1 and others show as "types.xml entry has no such class ×22"**
+80. R88 **The open panel misses `zsm settings set` - a change in config.json from the terminal is not picked up until the panel restarts**
+81. R89 **Loot balance mod row after Undo - the row keeps "1 auto file" until a reload, and Undo last stays after the auto file is deleted**
+82. R90 **Map editor layer links - the Base map Buildings switch also opens the Loot finder in Building mode; the Players tab does not turn on the Player Spawns layer (the reverse works) and hopper markers hide under traveller markers; `/map-editor?layers=spawns` opened fresh draws every event while every row shows unticked**
+83. R91 **Map editor event detail - Back clears the filter text, and the "Save as manual XML file" button looks disabled**
+84. R92 **Trader popup label overlap - "Id (stock/categories)" runs into its picker box**
+85. R93 **Presets tab URL uses the label - `?tab=Quick+Tweaks` instead of a slug like other pages**
+86. R94 **A Quick Tweak already at its level says "Applied … 0 file(s) changed" - say that nothing changed**
+87. R95 **Weather presets on a stock mission do nothing until Enable Weather - stock cfgweather.xml has enable="0"; say so on the preset or offer to enable it on apply**
 
 ## Not planned
 

@@ -75,7 +75,6 @@ A bug that breaks a server or loses data does not wait for this list: report it 
 65. R66 **Download mods without installing them - `zsm mods download <id>...` (and a Launcher list file) fetches Workshop items into the workshop folder, leaving the mod list and server dir untouched**
 66. R68 **Text config class names skip forward declarations - `_extract_class_names_text` counts `class MilitaryBelt;` as a class the mod defines, unlike the binary reader**
 67. R69 **A hand-placed mod folder survives `zsm mods copy` - `zsm mods add @Name` without a Workshop ID makes a non-local entry, so `remove_server_mods` moves its folder into `.zsm-mod-rollback` and nothing copies it back; mark such a mod local or warn at add time**
-68. R96 **TraderPlus install adds 4 items with no types entry - the agent that recorded the Map editor series saw this after the install; find the 4 classes and add types entries or say why they need none**
 
 ## Not planned
 

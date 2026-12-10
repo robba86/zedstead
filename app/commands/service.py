@@ -29,6 +29,7 @@ from app.server.service_control import (
     build_registry_order,
     is_server_running,
     systemctl,
+    unit_differs_only_in_mods,
     unit_is_stale,
     windows_server_status,
     windows_stop_server,
@@ -243,6 +244,11 @@ def install(ctx, replace):
 
     scope = get_scope(config)
     dest = scope.unit_dir / server_unit(config)
+    if unit_is_stale(config, source) and unit_differs_only_in_mods(config, source):
+        # Only the mod lists moved (a mod list restore, a mod switched on or
+        # off): nothing typed by hand lives there, so render it again (R85).
+        source.write_text(_render_service(config), encoding="utf-8")
+        console.print(f"[dim]{source} had an old mod list; rendered it again with the current one.[/dim]")
     if unit_is_stale(config, source):
         # Refused, not re-rendered: `generate` saves this file for the admin to
         # read before installing, so it may hold a hand edit that a silent
@@ -254,7 +260,8 @@ def install(ctx, replace):
             "rendered elsewhere or before a settings change, or edited by hand."
         )
         console.print(
-            "[dim]Run 'zsm service generate' to re-render it (this replaces the file), "
+            "[dim]Run 'zsm service generate' and answer yes to re-render it, or "
+            "'zsm -y service generate' (this replaces the file), "
             f"then install again. To install a hand-edited unit as it is, copy it to "
             f"{dest} and daemon-reload yourself.[/dim]"
         )

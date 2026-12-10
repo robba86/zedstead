@@ -1217,6 +1217,23 @@ def unit_is_stale(config: "DayzConfig", unit: Path | None = None) -> bool:
         return False
 
 
+# The mod flags of a rendered unit, dropped whole when a list is empty.
+_MOD_ARGS_RE = re.compile(r'\s*"-(?:serverMod|mod)=[^"]*"')
+
+
+def unit_differs_only_in_mods(config: "DayzConfig", unit: Path) -> bool:
+    """True when *unit* differs from a fresh render only in its ``-mod=`` and
+    ``-serverMod=`` lists (R85). A mod list restore or a mod switched on or
+    off does that, and no hand edit lives there, so ``zsm service install``
+    re-renders such a file instead of refusing it."""
+    try:
+        text = unit.read_text(encoding="utf-8")
+        fresh = _render_service(config)
+    except Exception:
+        return False
+    return text != fresh and _MOD_ARGS_RE.sub("", text) == _MOD_ARGS_RE.sub("", fresh)
+
+
 def service_setup_state(config: "DayzConfig") -> dict:
     """Installed / enabled-at-boot / matches-your-settings state (cross-platform)."""
     if IS_WINDOWS:

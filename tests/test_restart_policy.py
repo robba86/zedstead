@@ -287,3 +287,16 @@ def test_the_poll_still_makes_one_show_call(unit_state, sample_config, monkeypat
     props = [a for a in calls[0] if a.startswith("--property=")]
     assert "--property=RestartUSec" in props
     assert "--property=InactiveEnterTimestampMonotonic" in props
+
+
+def test_a_unit_that_differs_only_in_its_mod_list(sample_config, tmp_path):
+    """A mod list restore moves only the -mod= flag, which no hand edit
+    touches, so `zsm service install` may render it again (R85)."""
+    fresh = service_control._render_service(sample_config)
+    unit = tmp_path / "dayz-server.service"
+    unit.write_text(fresh.replace('"-config=', '"-mod=@Old;@Mods" "-config=', 1), encoding="utf-8")
+    assert service_control.unit_differs_only_in_mods(sample_config, unit) is True
+    unit.write_text(fresh + "# typed by hand\n", encoding="utf-8")
+    assert service_control.unit_differs_only_in_mods(sample_config, unit) is False
+    unit.write_text(fresh, encoding="utf-8")
+    assert service_control.unit_differs_only_in_mods(sample_config, unit) is False

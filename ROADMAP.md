@@ -75,6 +75,7 @@ A bug that breaks a server or loses data does not wait for this list: report it 
 65. R66 **Download mods without installing them - `zsm mods download <id>...` (and a Launcher list file) fetches Workshop items into the workshop folder, leaving the mod list and server dir untouched**
 66. R68 **Text config class names skip forward declarations - `_extract_class_names_text` counts `class MilitaryBelt;` as a class the mod defines, unlike the binary reader**
 67. R69 **A hand-placed mod folder survives `zsm mods copy` - `zsm mods add @Name` without a Workshop ID makes a non-local entry, so `remove_server_mods` moves its folder into `.zsm-mod-rollback` and nothing copies it back; mark such a mod local or warn at add time**
+68. R97 Custom config: the summary shows a green "0 active" pill when no mod file is active. Hide the pill at 0, or show it grey.
 
 ## Not planned
 

@@ -376,6 +376,18 @@ def test_vanilla_on_an_empty_list_has_no_refusal(app_and_config, parts):
         assert client.get("/api/quick-setup/mods?seed=1").json()["vanilla_refusal"] == ""
 
 
+def test_the_card_says_when_no_map_has_a_tested_set(app_and_config, parts, monkeypatch):
+    """With no tested set on any map, the card does not name the map (R76)."""
+    from app.modmgr import recommended_mods
+
+    monkeypatch.setattr(recommended_mods, "TESTED_SETS", ())
+    monkeypatch.delenv(recommended_mods.CANDIDATES_ENV, raising=False)
+    with TestClient(app_and_config) as client:
+        _login(client)
+        card = client.get("/api/quick-setup/mods?seed=1").json()
+    assert card["set"] is None and card["any_set"] is False
+
+
 def test_refuses_mods_that_are_not_a_tested_set(app_and_config, parts):
     with TestClient(app_and_config) as client:
         _login(client)

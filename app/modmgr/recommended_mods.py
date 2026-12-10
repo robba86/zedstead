@@ -102,6 +102,12 @@ def sets_for_map(map_name: str | None) -> list[ModSet]:
     return [s for s in sets if map_name in s.maps]
 
 
+def any_set() -> bool:
+    """True when a roll can pick a set on at least one map (R76): with none at
+    all, Quick setup does not name the map as the reason."""
+    return bool(TESTED_SETS) or (bool(os.environ.get(CANDIDATES_ENV)) and bool(CANDIDATE_SETS))
+
+
 def find_set(workshop_ids: list[str], map_name: str | None) -> ModSet | None:
     """The set for *map_name* that holds exactly *workshop_ids*, in any order."""
     wanted = set(workshop_ids)

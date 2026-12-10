@@ -124,6 +124,8 @@ def _mods_payload(config, seed: int, previous: list[str], chosen_map: str | None
         "seed": seed,
         "resume": resume is not None,
         "set": _set_payload(config, chosen) if chosen else None,
+        # False when no map has a tested set yet, so the card names no map (R76).
+        "any_set": recommended_mods.any_set(),
         "outside": _outside(config, listed, list(chosen.mods)) if chosen else [],
         # Apply without mods refuses while this is not empty (`_vanilla_refusal`).
         "vanilla_refusal": _vanilla_refusal([name for name, _wid in listed]) if listed else "",

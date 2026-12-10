@@ -675,7 +675,8 @@ export default function QuickSetupPage() {
             <h3 className="quick-setup-preview-title">Mods</h3>
             {noSets ? (
               <p className="hint">
-                No mod set has passed a boot test on {offer.map || 'this map'} yet, so the server runs with no mods.
+                No mod set has passed a boot test{offer.any_set === false ? '' : ` on ${offer.map || 'this map'}`} yet, so the
+                server runs with no mods.
                 You can add mods later on the <Link to={resolveHelpSlug('mods')}>Mods page</Link>.
               </p>
             ) : (

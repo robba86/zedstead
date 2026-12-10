@@ -1,1 +1,0 @@
-import{t as e}from"./jsx-runtime-CDO3wmf-.js";import{R as t}from"./index-i2fd9a_o.js";var n=e();function r(e){return(0,n.jsx)(t,{strokeWidth:1.5,"aria-hidden":`true`,...e})}export{r as t};

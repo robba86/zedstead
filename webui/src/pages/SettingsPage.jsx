@@ -3,6 +3,7 @@ import Select, { withCurrent } from '../components/Select.jsx'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
+import { useWs } from '../ws'
 import AccessLogCard from '../components/AccessLogCard.jsx'
 import UsersCard from '../components/UsersCard.jsx'
 import { useToast } from '../components/Toast.jsx'
@@ -209,6 +210,18 @@ export default function SettingsPage() {
   useEffect(() => {
     loadSettings()
   }, [loadSettings])
+
+  // A change from elsewhere (`zsm settings set` in a terminal, another tab):
+  // the panel broadcasts settings_changed, and the page reads the values
+  // again. `{}` keeps every unsaved edit on the page as it was typed (R88).
+  useWs(
+    useCallback(
+      (msg) => {
+        if (msg.type === 'settings_changed') loadSettings({})
+      },
+      [loadSettings]
+    )
+  )
 
   function setValue(key, raw) {
     setValues((prev) => ({ ...prev, [key]: raw }))

@@ -192,6 +192,9 @@ class WebState:
         self.status_poller = StatusPoller(config, self.hub)
         self._config_lock = asyncio.Lock()
         self._config_listeners: list[Callable[[DayzConfig], None]] = []
+        # config.json's stamp as this panel last read or wrote it, so a write
+        # from outside (`zsm settings set`) shows (follow_config_file, R88).
+        self._config_stamp = config.file_stamp()
         self.on_config_change(self.rpt_tailer.set_config)
         self.on_config_change(self.status_poller.set_config)
         # Set by create_app's lifespan when web_notifier_enabled / RCON is
@@ -429,6 +432,7 @@ class WebState:
                 writes()
             cfg.save()
             self.config = cfg
+            self._config_stamp = cfg.file_stamp()
         return await self._announce_config()
 
     async def adopt_config_file(self) -> DayzConfig:
@@ -440,7 +444,18 @@ class WebState:
         """
         async with self._config_lock:
             self.config = self.config.reloaded() or self.config
+            self._config_stamp = self.config.file_stamp()
         return await self._announce_config()
+
+    async def follow_config_file(self) -> bool:
+        """Take on config.json when something outside the panel wrote it,
+        such as `zsm settings set` in a terminal (R88). One ``stat`` when
+        nothing changed. True when it took a new file on."""
+        stamp = self.config.file_stamp()
+        if stamp is None or stamp == self._config_stamp:
+            return False
+        await self.adopt_config_file()
+        return True
 
     async def _announce_config(self) -> DayzConfig:
         # Outside the lock: a listener that ever awaited it would deadlock.

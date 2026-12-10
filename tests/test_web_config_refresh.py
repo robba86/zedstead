@@ -356,3 +356,28 @@ async def test_mutate_config_writes_the_instance_the_panel_started_with(sample_c
     assert DayzConfig.for_instance("pvp").metrics_interval == 77
     assert DayzConfig.for_instance("main").metrics_interval != 77
     assert state.config.instance_id == "pvp"
+
+
+async def test_the_panel_takes_on_a_config_written_from_the_terminal(sample_config):
+    """`zsm settings set` writes config.json behind the open panel; the panel
+    sees the new stamp and takes the file on (R88). Its own saves do not count."""
+    import os
+
+    sample_config.save()
+    state = WebState(sample_config)
+    hub = RecordingHub()
+    state.hub = hub
+    assert await state.follow_config_file() is False
+
+    await state.mutate_config(lambda cfg: setattr(cfg, "profiles_path", "mine"))
+    assert await state.follow_config_file() is False  # its own write
+
+    outside = DayzConfig.load()
+    outside.profiles_path = "from-terminal"
+    outside.save()
+    st = os.stat(outside._file)
+    os.utime(outside._file, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+    assert await state.follow_config_file() is True
+    assert state.config.profiles_path == "from-terminal"
+    assert {"type": "settings_changed"} in hub.messages
+    assert await state.follow_config_file() is False

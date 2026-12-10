@@ -35,6 +35,9 @@ REFRESH_INTERVAL = 30.0
 # How often a request for an instance the panel does not serve may make it read
 # instances.json again when the file has not changed (`Panel.has`).
 MISS_RETRY_INTERVAL = 5.0
+# How often a running panel looks for a config.json written from outside it,
+# such as `zsm settings set` in a terminal (R88). One stat per instance.
+CONFIG_WATCH_INTERVAL = 5.0
 
 
 def _start_notifier_and_rcon(state: WebState) -> None:
@@ -233,6 +236,7 @@ class Panel:
         self._missed: tuple[object, float] = (object(), 0.0)
         self._refresh_lock = asyncio.Lock()
         self._refresher: asyncio.Task | None = None
+        self._config_watcher: asyncio.Task | None = None
         # Services run between start() and stop(). A bundle added outside
         # them (an app with no lifespan, as most tests build) gets none.
         self._running = False
@@ -325,12 +329,16 @@ class Panel:
             self._warn_about_other_panels()
         if self.startup_id:
             self._refresher = spawn(self._refresh_loop(), name="panel-refresh")
+        self._config_watcher = spawn(self._config_watch_loop(), name="config-watch")
 
     async def stop(self) -> None:
         self._running = False
         if self._refresher is not None:
             self._refresher.cancel()
             self._refresher = None
+        if self._config_watcher is not None:
+            self._config_watcher.cancel()
+            self._config_watcher = None
         for bundle in list(self.bundles.values()):
             await _stop_bundle(bundle)
 
@@ -351,6 +359,17 @@ class Panel:
                 await self.refresh()
             except Exception:  # noqa: BLE001 - try again next tick
                 log.warning("instances refresh failed", exc_info=True)
+
+    async def _config_watch_loop(self) -> None:
+        """Each instance takes on a config.json written from outside the
+        panel (R88): its pages get ``settings_changed`` and reload."""
+        while True:
+            await asyncio.sleep(CONFIG_WATCH_INTERVAL)
+            for bundle in list(self.bundles.values()):
+                try:
+                    await bundle.follow_config_file()
+                except Exception:  # noqa: BLE001 - try again next tick
+                    log.warning("config.json follow failed", exc_info=True)
 
     async def refresh(self) -> bool:
         """Bring the bundles in line with instances.json, and say whether

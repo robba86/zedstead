@@ -418,6 +418,14 @@ class DayzConfig:
         # own CONFIG_FILE, which tests patch.
         return self.paths.config_file if self.instance_id else CONFIG_FILE
 
+    def file_stamp(self) -> int | None:
+        """This config's own file's modification time in ns, or None when it
+        is gone. The web panel compares it to see a write from outside (R88)."""
+        try:
+            return self._file.stat().st_mtime_ns
+        except OSError:
+            return None
+
     def save(self) -> None:
         # Written back where it was read from.
         target = self._file

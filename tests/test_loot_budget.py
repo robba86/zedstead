@@ -588,6 +588,27 @@ def test_doctor_summary_names_an_edited_file_over_the_budget(big, monkeypatch):
     assert "would be rescaled" in summary["offer"]
 
 
+def test_doctor_summary_measures_a_mod_against_its_own_override(big, monkeypatch):
+    """The Doctor and a rebalance agree: with the instance's 25 % shared
+    budget the file is over and a rebalance is offered; with the mod's
+    saved per_mod 40 % (200 of 501 points) neither the Doctor nor a
+    rebalance finds anything."""
+    config = _config_on(big, monkeypatch)
+    monkeypatch.setattr(lb, "_workshop_ids", lambda config: {})
+    _write_auto(config, "auto-a", GUN.format(n="A_Gun"))
+    summary = lb.doctor_summary(config)
+    assert summary["over"] == ["Military / weapons"] and "would be rescaled" in summary["offer"]
+
+    lb.set_override("@auto-a", {"mode": "per_mod", "percent": "40"}, manual_dir=config.paths.custom_xml_dir)
+    assert lb.rebalance_all(config).changes == []
+    summary = lb.doctor_summary(config)
+    assert summary["over"] == [] and summary["offer"] == ""
+
+    lb.set_override("@auto-a", {"mode": "per_mod", "percent": "15"}, manual_dir=config.paths.custom_xml_dir)
+    summary = lb.doctor_summary(config)
+    assert summary["over"] == ["Military / weapons"] and "would be rescaled" in summary["offer"]
+
+
 def test_the_doctor_row_warns_over_the_budget_and_lists_offers(monkeypatch):
     from app.commands import doctor
     from app.modmgr import modlist

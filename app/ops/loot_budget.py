@@ -438,6 +438,8 @@ class BalanceResult:
     #: The mods whose saved override applied (rebalance only):
     #: {mod, file_ids, settings, rarity?, weights?}.
     overrides: list[dict] = field(default_factory=list)
+    #: Keys over their files' own budget before scaling (`balance`).
+    over: list[Key] = field(default_factory=list)
 
     @property
     def writes(self) -> bool:
@@ -527,9 +529,16 @@ def balance(
     *,
     mission_dir: Path,
     auto_files: set[str] | frozenset[str] = frozenset(),
+    every_key: bool = False,
 ) -> BalanceResult:
     """Scale the nominal and min of *files*' entries so that the mode's cap
     holds per key (plans/96 step 2), and say why for each change.
+
+    ``over`` lists the keys where *files*, as they start, ask for more than
+    their own settings allow: a ``per_mod`` file over its share, or a shared
+    pool over the smallest budget in it. *every_key* adds, under the
+    balance's ``shared_budget``, every other key of the map where the mods
+    already pass the budget (the Doctor's measure, `doctor_summary`).
 
     *auto_files* names every Auto configure file in the mission; the ones not
     in *files* keep their values and take their share of the room first.
@@ -578,6 +587,8 @@ def balance(
     want: dict[tuple[str, Key], float] = {}
     weight: dict[tuple[str, Key], float] = {}
     fixed: dict[Key, float] = {}
+    # Everything a file places per key, author values included (``over``).
+    placed: dict[tuple[str, Key], float] = {}
     for f, rows in per_file:
         keep_authored = own_settings[f.file_id].author_values == "keep_and_warn"
         for el, info, nom, _ in rows:
@@ -588,6 +599,7 @@ def balance(
                 keys.add(key)
                 on_key.setdefault(key, set()).add(f.file_id)
                 share = nom / len(item_k)
+                placed[(f.file_id, key)] = placed.get((f.file_id, key), 0.0) + share
                 if keep_authored and info.name in f.authored:
                     fixed[key] = fixed.get(key, 0.0) + share
                     continue
@@ -601,6 +613,7 @@ def balance(
     shipped_over: list[dict] = []
     raise_keys: dict[Key, float] = {}
     raise_share: dict[Key, float] = {}
+    over: set[Key] = set()
     for key in sorted(keys):
         d = need.get(key, Demand())
         own = sum(v for (fid, k), v in want.items() if k == key) + fixed.get(key, 0.0)
@@ -609,14 +622,20 @@ def balance(
         # per_mod: each file gets its own share of the key.
         for fid in members:
             wanted = want.get((fid, key), 0.0)
-            if own_settings[fid].mode == "per_mod" and wanted > 0:
+            if own_settings[fid].mode != "per_mod":
+                continue
+            if wanted > 0:
                 factor[(fid, key)] = min(1.0, own_share[fid] * cap[key] / wanted)
+            if cap[key] and placed.get((fid, key), 0.0) > own_share[fid] * cap[key] + 0.5:
+                over.add(key)
         # shared_budget: the files in that mode share one pool. The files of
         # this balance in another mode take their room first, at what they
         # ask for after their own scaling.
         pool = [fid for fid in members if own_settings[fid].mode == "shared_budget"]
         if not pool:
             continue
+        if cap[key] and d.shipped + d.auto > min(own_share[fid] for fid in pool) * cap[key] + 0.5:
+            over.add(key)
         outside = sum(
             want.get((fid, key), 0.0) * factor.get((fid, key), 1.0)
             for fid in members if fid not in pool
@@ -697,6 +716,13 @@ def balance(
                     reason = "back to the value before the balance: the budget has room again"
                 changes.append(Change(f.file_id, f.mod, info.name, (old_nom, new_nom), (old_min, new_min), reason))
 
+    if every_key and settings.mode == "shared_budget":
+        # A key no file of this balance uses: the instance's budget.
+        rest = {k for k, d in need.items() if k not in keys and d.shipped + d.auto > 0}
+        for key, key_cap in capacity(index, rest).items():
+            if key_cap and need[key].shipped + need[key].auto > share * key_cap + 0.5:
+                over.add(key)
+
     vanilla_raise, vanilla_xml = _vanilla_raise(index, mission_dir, raise_keys, need, raise_share, all_auto)
 
     rows_out = []
@@ -715,6 +741,7 @@ def balance(
         vanilla_raise=vanilla_raise, vanilla_xml=vanilla_xml,
         over_budget=over_budget, shipped_over=shipped_over, edited=[],
         report_only=sorted(fid for fid, s in own_settings.items() if s.scope == "report_only"),
+        over=sorted(over),
     )
 
 
@@ -877,7 +904,8 @@ def is_edited(row: dict, text: str) -> bool:
     return not written or content_hash(text) != written
 
 
-def rebalance_all(config, *, ticked=(), settings: BalanceSettings | None = None) -> BalanceResult:
+def rebalance_all(config, *, ticked=(), settings: BalanceSettings | None = None,
+                  as_stored: bool = False) -> BalanceResult:
     """`balance` over every Auto configure file of *config*'s instance at once
     (decision 10). A file the admin edited is listed in ``edited`` and keeps
     its values, unless its id is in *ticked*. Writes nothing.
@@ -887,6 +915,11 @@ def rebalance_all(config, *, ticked=(), settings: BalanceSettings | None = None)
     19), with the override's ``rarity`` or ``weights`` as the answers. The
     mods it applied to are listed in ``overrides``. An unreadable overrides
     file reads as none.
+
+    *as_stored* measures what the mission asks for now instead: every
+    readable auto file as stored, edited ones included, from its current
+    values (no base), with every key of the map in ``over``. The Doctor's
+    Mod loot row reads that (`doctor_summary`).
 
     Raises `ValueError` when there is no mission or its loot files are
     unusable.
@@ -923,7 +956,7 @@ def rebalance_all(config, *, ticked=(), settings: BalanceSettings | None = None)
         except (OSError, UnicodeDecodeError, ET.ParseError):
             edited.append(file_id)
             continue
-        if is_edited(row, text) and file_id not in ticked:
+        if not as_stored and is_edited(row, text) and file_id not in ticked:
             edited.append(file_id)
             continue
         record = base.get(file_id) or {}
@@ -939,12 +972,12 @@ def rebalance_all(config, *, ticked=(), settings: BalanceSettings | None = None)
             file_id=file_id, mod=mod, root=root,
             authored=frozenset(record.get("authored") or ()),
             weight=weight, category_weights=category_weights,
-            base={k: (int(v[0]), int(v[1])) for k, v in entries.items()
-                  if isinstance(v, list) and len(v) == 2},
-            edited=file_id in ticked and is_edited(row, text),
+            base=None if as_stored else {k: (int(v[0]), int(v[1])) for k, v in entries.items()
+                                         if isinstance(v, list) and len(v) == 2},
+            edited=not as_stored and file_id in ticked and is_edited(row, text),
             settings=own if override else None, override=bool(override),
         ))
-    result = balance(files, index, settings, mission_dir=mission_dir, auto_files=auto_ids)
+    result = balance(files, index, settings, mission_dir=mission_dir, auto_files=auto_ids, every_key=as_stored)
     result.edited = edited
     result.overrides = [applied[m] for m in sorted(applied)]
     return result
@@ -1296,37 +1329,20 @@ def doctor_summary(config) -> dict:
 
     ``over`` counts every mod entry the mission loads, with each Auto
     configure file as stored (edited ones included, which a rebalance leaves
-    alone). It lists a key when shipped XML alone uses the budget, when an
-    author's values stay over it, or, in ``shared_budget`` mode, when every
-    mod together asks for more. A key with no loot point is left out: what
-    spawns there comes from elsewhere (dynamic events), so it has no budget
-    to break. Raises `ValueError` when the map's loot files are unusable.
+    alone), through `rebalance_all`'s own path (*as_stored*), so each mod is
+    measured against its own saved budget and mode, as a rebalance measures
+    it. It lists a key when shipped XML alone uses the budget, when an
+    author's values stay over it, when a ``per_mod`` file passes its share,
+    or when a shared pool of mods passes its budget. A key with no loot
+    point is left out: what spawns there comes from elsewhere (dynamic
+    events), so it has no budget to break. Raises `ValueError` when the
+    map's loot files are unusable.
     """
-    import xml.etree.ElementTree as ET
-
-    from app.xml import xml_manual
-    from app.xml.xml_utils import get_mission_dir
-
     result = rebalance_all(config)
-    over = {row["label"] for row in result.shipped_over}
-    over |= {key_label(tuple(o["key"])) for o in result.over_budget if o.get("key")}
-    if result.settings.mode == "shared_budget":
-        mission_dir = get_mission_dir(config)
-        index = loot_map.index_for(mission_dir)
-        manual_dir = config.paths.custom_xml_dir
-        auto_ids = auto_file_ids(manual_dir)
-        extra: list = []
-        for file_id in sorted(auto_ids):
-            try:
-                text = xml_manual.file_content_path(file_id, manual_dir=manual_dir).read_text(encoding="utf-8")
-                extra += entries_from_xml(text, mission_dir, f"@user:{file_id}")
-            except (OSError, UnicodeDecodeError, ET.ParseError):
-                continue
-        share = result.settings.percent / 100.0
-        needs = demand(index, extra, auto_ids)
-        caps = capacity(index, {k for k, d in needs.items() if d.shipped + d.auto > 0})
-        over |= {key_label(k) for k, cap in caps.items()
-                 if cap and needs[k].shipped + needs[k].auto > share * cap + 0.5}
+    stored = rebalance_all(config, as_stored=True)
+    over = {row["label"] for row in stored.shipped_over}
+    over |= {key_label(tuple(o["key"])) for o in stored.over_budget if o.get("key")}
+    over |= {key_label(k) for k in stored.over}
     pending = bool(result.changes or result.vanilla_raise)
     return {"over": sorted(over), "offer": offer_line(result) if pending else "", "edited": result.edited}
 

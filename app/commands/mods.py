@@ -853,8 +853,10 @@ def mods_rollback(do_restore: bool, do_discard: bool):
               help="How common the mod's loot is, with loot_questions one_question.")
 @click.option("--save-override", is_flag=True,
               help="Keep the balance flags above and --rarity as this mod's override.")
+@click.option("--clear-override", is_flag=True,
+              help="Remove this mod's saved override (settings and answers), so it uses Settings again. Writes no entries.")
 def xml_autoconfig(name, dry_run, no_split, no_category, no_starter, balance_mode, budget, balance_scope,
-                   author_values, rarity, save_override):
+                   author_values, rarity, save_override, clear_override):
     """Write types.xml entries for a mod that ships no XML (Auto configure).
 
     The author's <type> blocks from the Workshop description come first. Every
@@ -874,6 +876,20 @@ def xml_autoconfig(name, dry_run, no_split, no_category, no_starter, balance_mod
         raise click.ClickException(f"{name} is not in the mod list.")
     if name in modlist.disabled(config):
         raise click.ClickException(f"{name} is disabled. Enable it first: zsm mods enable {name}")
+    if clear_override:
+        if save_override:
+            raise click.ClickException("Use --clear-override or --save-override, not both.")
+        try:
+            removed = loot_budget.clear_override(
+                name, modlist.workshop_ids(config).get(name, ""), manual_dir=config.paths.custom_xml_dir
+            )
+        except loot_budget.OverridesError as e:
+            raise click.ClickException(str(e)) from None
+        console.print(
+            f"Removed {name}'s saved override: it uses Settings again." if removed
+            else f"{name} has no saved override.", markup=False,
+        )
+        return
     try:
         options = mod_autoconfig.AutoConfigOptions(
             split_nominal=not no_split, guess_category=not no_category, starter_nominal=not no_starter

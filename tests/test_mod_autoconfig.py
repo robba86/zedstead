@@ -721,3 +721,58 @@ def test_cli_save_override_keeps_the_rarity_and_an_earlier_answer(sample_config,
     }
     # Under the automatic questions setting the saved rarity stays but is not used.
     assert mod_autoconfig.build(sample_config, MOD, fetch_description=_no_workshop).rarity == ""
+
+
+# ── Reset to Settings (2026-12-11) ───────────────────────────────────────
+
+
+def test_clear_override_removes_the_whole_entry_by_name_or_workshop_id(tmp_path):
+    from app.ops import loot_budget
+
+    loot_budget.set_override("@Fox", {"percent": "40", "rarity": "rare"}, manual_dir=tmp_path)
+    loot_budget.set_override("123456", {"mode": "per_mod"}, manual_dir=tmp_path)
+    assert loot_budget.clear_override("@Fox", manual_dir=tmp_path) is True
+    assert loot_budget.clear_override("@Wolf", "123456", manual_dir=tmp_path) is True
+    assert loot_budget.load_overrides(manual_dir=tmp_path) == {}
+    assert loot_budget.clear_override("@Fox", manual_dir=tmp_path) is False
+    (tmp_path / loot_budget.OVERRIDES_FILE).write_text("{ broken")
+    with pytest.raises(loot_budget.OverridesError):
+        loot_budget.clear_override("@Fox", manual_dir=tmp_path)
+    assert (tmp_path / loot_budget.OVERRIDES_FILE).read_text() == "{ broken"
+
+
+def test_web_reset_to_settings_removes_the_override(app_and_config, sample_config, loot_mission, monkeypatch):  # noqa: F811
+    from app.ops import loot_budget
+
+    monkeypatch.setattr("app.modmgr.workshop_api.get_public_description", _no_workshop)
+    manual = sample_config.paths.custom_xml_dir
+    loot_budget.set_override(MOD, {"mode": "vanilla_density", "rarity": "rare"}, manual_dir=manual)
+    with TestClient(app_and_config) as client:
+        _login(client)
+        resp = client.delete(f"/api/mods/{MOD}/xml/auto-config/override")
+        assert resp.status_code == 200 and resp.json() == {"removed": True}
+        assert loot_budget.override_for(MOD, manual_dir=manual) == {}
+        # The dialog's next preview is built from Settings.
+        preview = client.post(f"/api/mods/{MOD}/xml/auto-config/preview", json={}).json()
+        assert preview["stored_override"] == {} and preview["balance"]["settings"]["mode"] == "shared_budget"
+        assert client.delete("/api/mods/@NotListed/xml/auto-config/override").status_code in (400, 404)
+
+
+def test_cli_clear_override(sample_config, loot_mission, monkeypatch):
+    from click.testing import CliRunner
+
+    from app.commands import mods as mods_cmd
+    from app.ops import loot_budget
+
+    monkeypatch.setattr(mods_cmd.DayzConfig, "load", classmethod(lambda cls, *a, **k: sample_config))
+    manual = sample_config.paths.custom_xml_dir
+    loot_budget.set_override(MOD, {"percent": "40", "rarity": "rare"}, manual_dir=manual)
+    runner = CliRunner()
+    both = runner.invoke(mods_cmd.mods_group, ["xml-autoconfig", MOD, "--clear-override", "--save-override"])
+    assert both.exit_code != 0 and loot_budget.override_for(MOD, manual_dir=manual)
+    out = runner.invoke(mods_cmd.mods_group, ["xml-autoconfig", MOD, "--clear-override"])
+    assert out.exit_code == 0, out.output
+    assert "uses Settings again" in out.output and loot_budget.override_for(MOD, manual_dir=manual) == {}
+    assert xml_manual.load_files(manual_dir=manual) == []  # no entries written
+    again = runner.invoke(mods_cmd.mods_group, ["xml-autoconfig", MOD, "--clear-override"])
+    assert again.exit_code == 0 and "has no saved override" in again.output

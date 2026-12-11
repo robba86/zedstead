@@ -159,8 +159,22 @@ const WEIGHT_SCALE = { min: 0, max: 100, step: 5, tick: 10, factor: 100, unit: '
 // holds the override, answers and save switch the preview was built with, and
 // `onRequest(next)` builds the preview again with a changed request.
 export function BalanceOverrides({ preview, request, onRequest }) {
+  const pushToast = useToast()
+  const [confirmReset, setConfirmReset] = useState(false)
   const fields = preview?.balance_fields || []
   if (!fields.length) return null
+  const stored = Object.keys(preview.stored_override || {}).length > 0
+  // Reset to Settings: remove the saved override (settings and answers), then
+  // build the preview again from Settings.
+  const reset = async () => {
+    setConfirmReset(false)
+    try {
+      await api.del(`/api/mods/${encodeURIComponent(preview.mod)}/xml/auto-config/override`)
+      onRequest({})
+    } catch (err) {
+      pushToast(err.message || 'Could not remove the override', 'error')
+    }
+  }
   const instance = preview.instance_settings || {}
   const override = request.override ?? preview.stored_override ?? {}
   const answers = request.answers || {}
@@ -234,6 +248,21 @@ export function BalanceOverrides({ preview, request, onRequest }) {
       >
         Save as this mod's override
       </Switch>
+      {stored && (
+        <button className="btn btn-ghost" onClick={() => setConfirmReset(true)}>
+          <HiOutlineArrowUturnLeft aria-hidden="true" />
+          Reset to Settings
+        </button>
+      )}
+      <ConfirmModal
+        open={confirmReset}
+        title="Reset to Settings?"
+        message={`This removes the saved loot balance override of ${preview.mod}, its values and its saved answers. Its Auto configure and every rebalance then use Settings, Mod loot balance.`}
+        confirmLabel="Reset to Settings"
+        danger
+        onConfirm={reset}
+        onCancel={() => setConfirmReset(false)}
+      />
     </details>
   )
 }

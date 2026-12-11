@@ -800,6 +800,23 @@ def _balance_controls(config, name: str) -> dict:
     }
 
 
+@router.delete("/{name}/xml/auto-config/override")
+async def autoconfig_clear_override(name: str, state: WebState = Depends(get_state)) -> dict:
+    """Reset to Settings: remove the mod's saved loot balance override, its
+    settings and saved answers (plans/96). 400 when the overrides file is
+    unreadable."""
+    from app.ops import loot_budget
+
+    config = state.config
+    _require_listed_mod(config, name)
+    mod_id = modlist.workshop_ids(config).get(name, "")
+    try:
+        removed = loot_budget.clear_override(name, mod_id, manual_dir=config.paths.custom_xml_dir)
+    except loot_budget.OverridesError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
+    return {"removed": removed}
+
+
 @router.post("/{name}/xml/auto-config")
 async def autoconfig_apply(
     name: str, body: ModAutoConfigRequest | None = None, state: WebState = Depends(get_state)

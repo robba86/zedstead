@@ -1157,6 +1157,28 @@ def set_override(mod_value: str, values: dict | None, *, manual_dir: Path) -> di
     return clean
 
 
+def clear_override(mod_name: str, workshop_id: str = "", *, manual_dir: Path) -> bool:
+    """Reset to Settings: remove *mod_name*'s whole entry (by dir name or
+    *workshop_id*, as `override_for` matches), settings and saved answers.
+    Returns whether there was one. Raises `OverridesError` when the file is
+    there and unreadable, since writing it back would replace it."""
+    import json
+
+    from app.shared.json_utils import atomic_write_text
+    from app.xml.xml_manual import mod_matches
+
+    data, problem = _read_overrides(manual_dir)
+    if problem:
+        raise OverridesError(f"{problem}, so nothing is removed: removing would replace it.")
+    keys = [k for k in data if mod_matches(k, mod_name) or (workshop_id and k.strip() == workshop_id)]
+    if not keys:
+        return False
+    for k in keys:
+        data.pop(k)
+    atomic_write_text(manual_dir / OVERRIDES_FILE, json.dumps(data, indent=2, sort_keys=True))
+    return True
+
+
 # ── Writing a balance, its undo, and the offer after a mod change ────────
 #
 # Every write names what changed and why (decision 9): the `BalanceResult`

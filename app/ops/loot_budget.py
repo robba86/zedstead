@@ -25,7 +25,7 @@ This module is the one place the budget is computed (`app/ops/CLAUDE.md`).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.maps import loot_map
@@ -354,6 +354,9 @@ class AutoFile:
     so a rebalance starts from them and never shrinks a file twice.
     *edited* marks a file the admin changed and then ticked: its changes say
     that the admin's value is replaced, not that it goes back.
+    *settings* are this file's own (its mod's saved override on the
+    instance's, `rebalance_all`), None for the balance's; *override* says
+    that a saved override made them, so each change can say so.
     """
 
     file_id: str
@@ -364,6 +367,8 @@ class AutoFile:
     category_weights: dict[str, float] | None = None
     base: dict[str, tuple[int, int]] | None = None
     edited: bool = False
+    settings: "BalanceSettings | None" = None
+    override: bool = False
 
 
 @dataclass
@@ -428,11 +433,17 @@ class BalanceResult:
     shipped_over: list[dict]
     #: Auto files left alone because the admin edited them (rebalance only).
     edited: list[str]
+    #: Files whose own scope is ``report_only``: their changes are suggestions.
+    report_only: list[str] = field(default_factory=list)
+    #: The mods whose saved override applied (rebalance only):
+    #: {mod, file_ids, settings, rarity?, weights?}.
+    overrides: list[dict] = field(default_factory=list)
 
     @property
     def writes(self) -> bool:
-        """Whether applying this result writes anything."""
-        return self.settings.scope != "report_only" and bool(self.changes or self.vanilla_raise)
+        """Whether applying this result writes anything: a vanilla raise, or
+        a change in a file that is not report only."""
+        return bool(self.vanilla_raise) or any(c.file_id not in self.report_only for c in self.changes)
 
     def to_dict(self) -> dict:
         """The JSON shape the web and the CLI read."""
@@ -444,6 +455,8 @@ class BalanceResult:
             "over_budget": self.over_budget,
             "shipped_over": self.shipped_over,
             "edited": self.edited,
+            "report_only": self.report_only,
+            "overrides": self.overrides,
             "writes": self.writes,
             "overlap_note": OVERLAP_NOTE,
         }
@@ -554,20 +567,26 @@ def balance(
         per_file.append((f, rows))
 
     need = demand(index, extra, all_auto)
+    # Each file's own settings: its mod's override on the instance's
+    # (`rebalance_all`), or the balance's.
+    own_settings = {f.file_id: f.settings or settings for f, _ in per_file}
+    own_share = {fid: s.percent / 100.0 for fid, s in own_settings.items()}
     # This balance's own files, per key: wanted nominal and weight, split
     # into author values (kept under keep_and_warn) and the rest.
     keys: set[Key] = set()
+    on_key: dict[Key, set[str]] = {}
     want: dict[tuple[str, Key], float] = {}
     weight: dict[tuple[str, Key], float] = {}
     fixed: dict[Key, float] = {}
-    keep_authored = settings.author_values == "keep_and_warn"
     for f, rows in per_file:
+        keep_authored = own_settings[f.file_id].author_values == "keep_and_warn"
         for el, info, nom, _ in rows:
             if loot_map._never_placed(info) is not None:
                 continue
             item_k = item_keys(info, tags=tags)
             for key in item_k:
                 keys.add(key)
+                on_key.setdefault(key, set()).add(f.file_id)
                 share = nom / len(item_k)
                 if keep_authored and info.name in f.authored:
                     fixed[key] = fixed.get(key, 0.0) + share
@@ -581,38 +600,53 @@ def balance(
     factor: dict[tuple[str, Key], float] = {}
     shipped_over: list[dict] = []
     raise_keys: dict[Key, float] = {}
+    raise_share: dict[Key, float] = {}
     for key in sorted(keys):
         d = need.get(key, Demand())
         own = sum(v for (fid, k), v in want.items() if k == key) + fixed.get(key, 0.0)
         other_auto = d.auto - own
-        if settings.mode == "per_mod":
-            for f, _ in per_file:
-                wanted = want.get((f.file_id, key), 0.0)
-                if wanted > 0:
-                    factor[(f.file_id, key)] = min(1.0, share * cap[key] / wanted)
+        members = sorted(on_key.get(key, ()))
+        # per_mod: each file gets its own share of the key.
+        for fid in members:
+            wanted = want.get((fid, key), 0.0)
+            if own_settings[fid].mode == "per_mod" and wanted > 0:
+                factor[(fid, key)] = min(1.0, own_share[fid] * cap[key] / wanted)
+        # shared_budget: the files in that mode share one pool. The files of
+        # this balance in another mode take their room first, at what they
+        # ask for after their own scaling.
+        pool = [fid for fid in members if own_settings[fid].mode == "shared_budget"]
+        if not pool:
             continue
-        if settings.mode != "shared_budget":
-            continue
-        budget = share * cap[key]
-        room = budget - d.shipped - max(other_auto, 0.0) - fixed.get(key, 0.0)
+        outside = sum(
+            want.get((fid, key), 0.0) * factor.get((fid, key), 1.0)
+            for fid in members if fid not in pool
+        )
+        taken = d.shipped + max(other_auto, 0.0) + fixed.get(key, 0.0) + outside
+        # Each pool file measures the room against its own budget, so a file
+        # whose override has a larger share gets a larger part.
+        room = {fid: own_share[fid] * cap[key] - taken for fid in pool}
+        budget = min(own_share[fid] for fid in pool) * cap[key]
         if d.shipped >= budget and d.shipped > 0:
             shipped_over.append({
                 "key": list(key), "label": key_label(key), "shipped": round(d.shipped),
                 "budget": round(budget), "mods": _shipped_owners(index, key, all_auto),
             })
-        total_want = sum(v for (fid, k), v in want.items() if k == key)
-        if total_want <= max(room, 0.0):
+        wanting = [fid for fid in pool if want.get((fid, key), 0.0) > 0]
+        total_want = sum(want[(fid, key)] for fid in wanting)
+        if all(total_want <= max(room[fid], 0.0) for fid in wanting):
             continue
-        if settings.scope == "raise_vanilla":
-            raise_keys[key] = total_want
-            continue
-        total_weight = sum(v for (fid, k), v in weight.items() if k == key) or 1.0
-        for f, _ in per_file:
-            wanted = want.get((f.file_id, key), 0.0)
-            if wanted <= 0:
-                continue
-            alloc = max(room, 0.0) * weight.get((f.file_id, key), 0.0) / total_weight
-            factor[(f.file_id, key)] = min(1.0, alloc / wanted)
+        # raise_vanilla files keep their values and raise vanilla instead;
+        # the others share what is left after them.
+        kept = [fid for fid in wanting if own_settings[fid].scope == "raise_vanilla"]
+        if kept:
+            raise_keys[key] = sum(want[(fid, key)] for fid in kept)
+            raise_share[key] = min(own_share[fid] for fid in kept)
+        kept_want = raise_keys.get(key, 0.0)
+        scaled = [fid for fid in wanting if fid not in kept]
+        total_weight = sum(weight.get((fid, key), 0.0) for fid in scaled) or 1.0
+        for fid in scaled:
+            alloc = max(room[fid] - kept_want, 0.0) * weight.get((fid, key), 0.0) / total_weight
+            factor[(fid, key)] = min(1.0, alloc / want[(fid, key)])
 
     changes: list[Change] = []
     over_budget: list[dict] = []
@@ -621,6 +655,8 @@ def balance(
     # shows the admin's values and not Zedstead's base.
     now: dict[Key, float] = {}
     for f, rows in per_file:
+        s_f = own_settings[f.file_id]
+        keep_authored = s_f.author_values == "keep_and_warn"
         for el, info, nom, mn in rows:
             item_k = item_keys(info, tags=tags)
             if loot_map._never_placed(info) is None:
@@ -630,7 +666,7 @@ def balance(
             f_item = min((factor.get((f.file_id, k), 1.0) for k in item_k), default=1.0)
             authored = info.name in f.authored
             if authored and keep_authored:
-                if _authored_over(item_k, fixed, cap, share, need):
+                if _authored_over(item_k, fixed, cap, own_share[f.file_id], need):
                     over_budget.append({
                         "file_id": f.file_id, "mod": f.mod, "name": info.name,
                         "key": key_label(item_k[0]), "nominal": nom,
@@ -644,9 +680,11 @@ def balance(
             old_nom, old_min = current.get(id(el), (nom, mn))
             if (new_nom, new_min) != (old_nom, old_min):
                 reason = (
-                    f"{settings.mode.replace('_', ' ')} {settings.percent} % of "
+                    f"{s_f.mode.replace('_', ' ')} {s_f.percent} % of "
                     f"{', '.join(key_label(k) for k in item_k)}"
                 )
+                if f.override:
+                    reason += " (this mod's override)"
                 if authored:
                     reason += " (author's value scaled)"
                 if f.edited:
@@ -659,7 +697,7 @@ def balance(
                     reason = "back to the value before the balance: the budget has room again"
                 changes.append(Change(f.file_id, f.mod, info.name, (old_nom, new_nom), (old_min, new_min), reason))
 
-    vanilla_raise, vanilla_xml = _vanilla_raise(index, mission_dir, raise_keys, need, share, all_auto)
+    vanilla_raise, vanilla_xml = _vanilla_raise(index, mission_dir, raise_keys, need, raise_share, all_auto)
 
     rows_out = []
     for key in sorted(keys):
@@ -676,6 +714,7 @@ def balance(
         xml={f.file_id: _render(f.root) for f, _ in per_file},
         vanilla_raise=vanilla_raise, vanilla_xml=vanilla_xml,
         over_budget=over_budget, shipped_over=shipped_over, edited=[],
+        report_only=sorted(fid for fid, s in own_settings.items() if s.scope == "report_only"),
     )
 
 
@@ -714,10 +753,10 @@ def _authored_over(key_list, fixed, cap, share, need) -> bool:
     return False
 
 
-def _vanilla_raise(index, mission_dir, raise_keys, need, share, auto_files) -> tuple[list[Change], str]:
+def _vanilla_raise(index, mission_dir, raise_keys, need, shares, auto_files) -> tuple[list[Change], str]:
     """`raise_vanilla`: the mod keeps its values, and the vanilla items of each
     key in *raise_keys* are raised so that the mods' nominal is the budget's
-    share of the key's nominal again (plans/96 decision 17, assumed). Returns
+    share (*shares*, per key) of the key's nominal again (plans/96 decision 17, assumed). Returns
     the changes and the XML of the manual file `VANILLA_FILE_ID`, "" for none.
     The admin's ``db/types.xml`` is never written."""
     import copy
@@ -730,6 +769,7 @@ def _vanilla_raise(index, mission_dir, raise_keys, need, share, auto_files) -> t
     for key, own in raise_keys.items():
         d = need.get(key, Demand())
         mods = d.shipped + d.auto
+        share = shares.get(key, 0.0)
         target_vanilla = mods / share - mods if share > 0 else d.vanilla
         if d.vanilla > 0 and target_vanilla > d.vanilla:
             factors[key] = target_vanilla / d.vanilla
@@ -842,6 +882,12 @@ def rebalance_all(config, *, ticked=(), settings: BalanceSettings | None = None)
     (decision 10). A file the admin edited is listed in ``edited`` and keeps
     its values, unless its id is in *ticked*. Writes nothing.
 
+    Each file is balanced with its mod's saved override on the instance's
+    settings, as that mod's own Auto configure preview is (plans/96 decision
+    19), with the override's ``rarity`` or ``weights`` as the answers. The
+    mods it applied to are listed in ``overrides``. An unreadable overrides
+    file reads as none.
+
     Raises `ValueError` when there is no mission or its loot files are
     unusable.
     """
@@ -861,6 +907,9 @@ def rebalance_all(config, *, ticked=(), settings: BalanceSettings | None = None)
     auto_ids = auto_file_ids(manual_dir)
     base = load_base(manual_dir=manual_dir)
     settings = settings or BalanceSettings.from_config(config)
+    overrides = load_overrides(manual_dir=manual_dir)
+    workshop_ids = _workshop_ids(config) if overrides else {}
+    applied: dict[str, dict] = {}
     files: list[AutoFile] = []
     edited: list[str] = []
     for row in xml_manual.load_files(manual_dir=manual_dir):
@@ -879,16 +928,81 @@ def rebalance_all(config, *, ticked=(), settings: BalanceSettings | None = None)
             continue
         record = base.get(file_id) or {}
         entries = record.get("entries") if isinstance(record.get("entries"), dict) else {}
+        mod = str(row.get("mod", ""))
+        override = _override_in(overrides, *_mod_and_id(mod, workshop_ids))
+        own, weight, category_weights = _file_settings(config, override)
+        if override:
+            entry = applied.setdefault(mod, {"mod": mod, "file_ids": [], "settings": own.to_dict(),
+                                             **_answers_of(override, own)})
+            entry["file_ids"].append(file_id)
         files.append(AutoFile(
-            file_id=file_id, mod=str(row.get("mod", "")), root=root,
+            file_id=file_id, mod=mod, root=root,
             authored=frozenset(record.get("authored") or ()),
+            weight=weight, category_weights=category_weights,
             base={k: (int(v[0]), int(v[1])) for k, v in entries.items()
                   if isinstance(v, list) and len(v) == 2},
             edited=file_id in ticked and is_edited(row, text),
+            settings=own if override else None, override=bool(override),
         ))
     result = balance(files, index, settings, mission_dir=mission_dir, auto_files=auto_ids)
     result.edited = edited
+    result.overrides = [applied[m] for m in sorted(applied)]
     return result
+
+
+def _workshop_ids(config) -> dict[str, str]:
+    """``{mod dir name: Workshop ID}`` of the mod list, {} when it cannot be read."""
+    from app.modmgr import modlist
+
+    try:
+        return modlist.workshop_ids(config)
+    except (modlist.ModListError, OSError, ValueError):  # an override then matches by name only
+        return {}
+
+
+def _mod_and_id(mod: str, workshop_ids: dict[str, str]) -> tuple[str, str]:
+    """``(dir name, Workshop ID)`` for a files.json ``mod`` value, which is
+    either of the two (`xml_manual.mod_matches`)."""
+    mod = mod.strip()
+    if mod.isdigit():
+        return next((name for name, wid in workshop_ids.items() if wid == mod), ""), mod
+    return mod, workshop_ids.get(mod, "")
+
+
+def _override_in(overrides: dict[str, dict], mod: str, workshop_id: str = "") -> dict:
+    """*mod*'s entry of *overrides*, matched as `override_for` matches it, or {}."""
+    from app.xml.xml_manual import mod_matches
+
+    for key, values in overrides.items():
+        if mod_matches(key, mod) or (workshop_id and key.strip() == workshop_id):
+            return dict(values)
+    return {}
+
+
+def _file_settings(config, override: dict) -> tuple[BalanceSettings, float, dict[str, float] | None]:
+    """A file's settings, weight and category weights from its mod's
+    *override* on the instance's, as the mod's Auto configure preview takes
+    them: the saved ``rarity`` under ``one_question``, the saved ``weights``
+    under ``sliders``. No saved answer leaves the weight at 1."""
+    own = BalanceSettings.from_config(config, override)
+    weight, category_weights = 1.0, None
+    if own.questions == "one_question" and override.get("rarity") in RARITY_WEIGHTS:
+        weight = RARITY_WEIGHTS[override["rarity"]]
+    elif own.questions == "sliders" and isinstance(override.get("weights"), dict):
+        try:
+            category_weights = _clean_weights(override["weights"])
+        except OverridesError:
+            category_weights = None
+    return own, weight, category_weights
+
+
+def _answers_of(override: dict, own: BalanceSettings) -> dict:
+    """The saved answers a rebalance used, for the surfaces to show."""
+    if own.questions == "one_question" and override.get("rarity") in RARITY_WEIGHTS:
+        return {"rarity": override["rarity"]}
+    if own.questions == "sliders" and isinstance(override.get("weights"), dict):
+        return {"weights": dict(override["weights"])}
+    return {}
 
 
 # ── Per-mod overrides ────────────────────────────────────────────────────
@@ -935,12 +1049,7 @@ def load_overrides(*, manual_dir: Path) -> dict[str, dict]:
 
 def override_for(mod_name: str, workshop_id: str = "", *, manual_dir: Path) -> dict:
     """The override stored for *mod_name* (by dir name or *workshop_id*), or {}."""
-    from app.xml.xml_manual import mod_matches
-
-    for key, values in load_overrides(manual_dir=manual_dir).items():
-        if mod_matches(key, mod_name) or (workshop_id and key.strip() == workshop_id):
-            return dict(values)
-    return {}
+    return _override_in(load_overrides(manual_dir=manual_dir), mod_name, workshop_id)
 
 
 def _clean_weights(value) -> dict[str, float]:
@@ -1131,18 +1240,19 @@ def undo_last(config) -> list[str]:
 
 def apply_rebalance(config, result: BalanceResult) -> dict:
     """Write *result*: each changed auto file and the vanilla raise, each put
-    into the mission, with an undo recorded. Writes nothing for
-    ``report_only`` or a result without changes. Returns
+    into the mission, with an undo recorded. A file whose scope is
+    ``report_only`` is never written, and a result without changes writes
+    nothing. Returns
     ``{written: [file_id], result: result.to_dict()}``."""
     if not result.writes:
         return {"written": [], "result": result.to_dict()}
     manual_dir = config.paths.custom_xml_dir
     mission = _mission_name(config)
-    changed = sorted({c.file_id for c in result.changes})
+    changed = sorted({c.file_id for c in result.changes if c.file_id not in result.report_only})
     targets = list(changed) + ([VANILLA_FILE_ID] if result.vanilla_xml else [])
     record_undo(
         manual_dir, {fid: _current_content(fid, manual_dir) for fid in targets},
-        f"{len(result.changes) + len(result.vanilla_raise)} entries rebalanced",
+        f"{sum(c.file_id in changed for c in result.changes) + len(result.vanilla_raise)} entries rebalanced",
     )
     for file_id in changed:
         write_auto_file(config, file_id, result.xml[file_id], mission=mission)
@@ -1210,7 +1320,10 @@ def after_mod_change(config, *, log=None, unattended: bool = False) -> dict | No
 
     With ``apply_and_notify`` and a person present it is written at once and
     logged with what changed. Otherwise, and always for an unattended run, it
-    is only logged and offered. Returns ``{"offer"|"applied": …}`` or None when
+    is only logged and offered. ``loot_insight`` is the instance's here: a
+    mod's override of it counts in that mod's own Auto configure only, while
+    the rest of its override counts in this rebalance (`rebalance_all`).
+    Returns ``{"offer"|"applied": …}`` or None when
     nothing would change. Never raises: a report must not fail the change it
     follows.
     """
@@ -1222,10 +1335,11 @@ def after_mod_change(config, *, log=None, unattended: bool = False) -> dict | No
         if not (result.changes or result.vanilla_raise):
             return None
         settings = result.settings
-        if settings.insight == "apply_and_notify" and not unattended and settings.scope != "report_only":
+        if settings.insight == "apply_and_notify" and not unattended and result.writes:
             written = apply_rebalance(config, result)
             if log:
-                log(f"Loot balance: rescaled {len(result.changes)} entries in {', '.join(written['written'])}. "
+                count = sum(c.file_id not in result.report_only for c in result.changes)
+                log(f"Loot balance: rescaled {count} entries in {', '.join(written['written'])}. "
                     "Undo it on the Mods page (Loot balance).")
             return {"applied": written}
         if log:

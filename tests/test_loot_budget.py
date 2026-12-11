@@ -497,6 +497,85 @@ def test_a_ticked_edited_file_shows_the_admins_values_as_before(big, monkeypatch
     assert change.reason == "your edit is replaced by Zedstead's value"
 
 
+# ── rebalance_all with per-mod overrides (plans/96 decision 19) ─────────
+
+
+def _two_auto_files(big, monkeypatch):
+    config = _config_on(big, monkeypatch)
+    monkeypatch.setattr(lb, "_workshop_ids", lambda config: {"@auto-b": "1234567"})
+    _write_auto(config, "auto-a", GUN.format(n="A_Gun"))
+    _write_auto(config, "auto-b", GUN.format(n="B_Gun"))
+    return config
+
+
+def _nominals(result):
+    return {fid: _values(result, fid) for fid in result.xml}
+
+
+def test_a_rebalance_uses_a_mods_saved_override(big, monkeypatch):
+    config = _two_auto_files(big, monkeypatch)
+    # Both on the instance's shared budget: 118 of room, 59 each.
+    plain = _nominals(lb.rebalance_all(config))
+    assert plain["auto-a"]["A_Gun"][0] == 59 and plain["auto-b"]["B_Gun"][0] == 59
+
+    lb.set_override("@auto-b", {"mode": "per_mod", "percent": "15"}, manual_dir=config.paths.custom_xml_dir)
+    result = lb.rebalance_all(config)
+    values = _nominals(result)
+    # Its own 15 % of 501 points, as its own Auto configure preview takes it.
+    assert values["auto-b"]["B_Gun"][0] == 75
+    b = next(c for c in result.changes if c.file_id == "auto-b")
+    assert b.reason.startswith("per mod 15 %") and "this mod's override" in b.reason
+    # The mod without one keeps the instance's settings and shares what is
+    # left after the other mod.
+    a = next(c for c in result.changes if c.file_id == "auto-a")
+    assert a.reason.startswith("shared budget 25 %") and "override" not in a.reason
+    assert values["auto-a"]["A_Gun"][0] == 43  # 118 - 75
+    (o,) = result.to_dict()["overrides"]
+    assert o["mod"] == "@auto-b" and o["file_ids"] == ["auto-b"]
+    assert o["settings"]["labels"]["mode"] == "Per mod" and result.settings.mode == "shared_budget"
+
+
+def test_a_mod_without_an_override_is_balanced_as_before(big, monkeypatch):
+    config = _two_auto_files(big, monkeypatch)
+    plain = _nominals(lb.rebalance_all(config))
+    lb.set_override("@Somebody_Else", {"percent": "40"}, manual_dir=config.paths.custom_xml_dir)
+    result = lb.rebalance_all(config)
+    assert _nominals(result) == plain and result.overrides == []
+
+
+def test_an_override_matches_by_workshop_id_and_uses_its_saved_rarity(big, monkeypatch):
+    config = _two_auto_files(big, monkeypatch)
+    lb.set_override("1234567", {"questions": "one_question", "rarity": "rare"},
+                    manual_dir=config.paths.custom_xml_dir)
+    result = lb.rebalance_all(config)
+    # Weight 1 against 0.2, as test_shared_budget_splits_the_room_between_mods_by_items_and_weight.
+    assert _values(result, "auto-a")["A_Gun"][0] == 98
+    assert _values(result, "auto-b")["B_Gun"][0] == 19
+    assert result.overrides[0]["rarity"] == "rare"
+
+
+def test_a_report_only_override_leaves_that_file_unwritten(big, monkeypatch):
+    from app.xml import xml_manual
+
+    config = _two_auto_files(big, monkeypatch)
+    monkeypatch.setattr(xml_manual, "apply_manual_file", lambda *a, **k: True)
+    monkeypatch.setattr(lb, "_mission_name", lambda config: "dayzOffline.chernarusplus")
+    lb.set_override("@auto-b", {"scope": "report_only"}, manual_dir=config.paths.custom_xml_dir)
+    result = lb.rebalance_all(config)
+    assert {c.file_id for c in result.changes} == {"auto-a", "auto-b"}
+    assert result.report_only == ["auto-b"] and result.writes
+    assert lb.apply_rebalance(config, result)["written"] == ["auto-a"]
+
+
+def test_an_unreadable_overrides_file_rebalances_with_the_instance_settings(big, monkeypatch):
+    config = _two_auto_files(big, monkeypatch)
+    plain = _nominals(lb.rebalance_all(config))
+    (config.paths.custom_xml_dir / lb.OVERRIDES_FILE).write_text("{ not json")
+    result = lb.rebalance_all(config)
+    assert _nominals(result) == plain and result.overrides == []
+    assert all("override" not in c.reason for c in result.changes)
+
+
 def test_doctor_summary_names_an_edited_file_over_the_budget(big, monkeypatch):
     """An edited file keeps its values, so its key stays over the budget and
     the Doctor warns. A file Zedstead wrote is offered a rebalance instead."""

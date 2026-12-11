@@ -925,6 +925,11 @@ def xml_autoconfig(name, dry_run, no_split, no_category, no_starter, balance_mod
     console.print(f"Manual file {result['file_id']}: {state}.", markup=False)
 
 
+def _settings_words(s: dict) -> str:
+    """A balance's mode, budget and scope as the CLI flags spell them."""
+    return f"{s['mode']}, {s['percent']} %, {s['scope']}"
+
+
 def _print_balance(balance: dict | None) -> None:
     """The loot balance of a preview or a rebalance (plans/96), one line per
     key and per change, with the overlap note."""
@@ -934,7 +939,13 @@ def _print_balance(balance: dict | None) -> None:
         console.print(f"Loot balance skipped: {balance['problem']}.", markup=False)
         return
     s = balance["settings"]
-    console.print(f"Loot balance: {s['mode']}, {s['percent']} %, {s['scope']}.", markup=False)
+    console.print(f"Loot balance: {_settings_words(s)}.", markup=False)
+    for o in balance.get("overrides", []):
+        answers = f", rarity {o['rarity']}" if o.get("rarity") else (", category weights" if o.get("weights") else "")
+        console.print(
+            f"  {o['mod']} uses its own override ({', '.join(o['file_ids'])}): "
+            f"{_settings_words(o['settings'])}{answers}.", markup=False,
+        )
     for row in balance.get("rows", []):
         console.print(
             f"  {row['label']}: {row['capacity']} points, vanilla {row['vanilla']}, shipped {row['shipped']}, "
@@ -955,6 +966,9 @@ def _print_balance(balance: dict | None) -> None:
             f"  {o['label']}: mods that ship their own types use {o['shipped']} of {o['budget']} "
             f"({', '.join(o['mods'])}). Zedstead scales nothing of theirs.", markup=False,
         )
+    report_only = [f for f in balance.get("report_only", []) if any(c["file_id"] == f for c in balance.get("changes", []))]
+    if report_only:
+        console.print(f"  Report only, so not written: {', '.join(report_only)}", markup=False)
     for file_id in balance.get("edited", []):
         console.print(f"  {file_id}: you edited it, left alone (--tick {file_id} to rescale it)", markup=False)
     console.print(balance.get("overlap_note", ""), style="dim", markup=False)

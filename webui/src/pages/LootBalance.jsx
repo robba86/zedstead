@@ -52,6 +52,13 @@ function settingsLine(s) {
 // The words the rarity question shows for each answer.
 const RARITY_LABELS = { common: 'Common', uncommon: 'Uncommon', rare: 'Rare' }
 
+// One mod whose saved override a rebalance used (`BalanceResult.overrides`):
+// its name, its files and its settings, with a saved rarity or weights.
+function overrideLine(o) {
+  const answer = o.rarity ? ` Rarity: ${RARITY_LABELS[o.rarity] ?? o.rarity}.` : o.weights ? ' Its saved category weights.' : ''
+  return `${o.mod} (${o.file_ids.join(', ')}): ${settingsLine(o.settings)}${answer}`
+}
+
 // One balance (`BalanceResult.to_dict()`): the table, the changes and the
 // warnings. `ticked` and `onTick` show a tick box per edited file (the
 // rebalance offer); without them the edited list is plain text.
@@ -65,6 +72,14 @@ export function BalanceDetails({ balance, ticked, onTick, rowsTitle = 'Loot poin
   return (
     <div className="loot-balance">
       <PanelNote>{settingsLine(balance.settings)}</PanelNote>
+      {balance.overrides?.length > 0 && (
+        <div>
+          <PanelNote>These mods use their own override instead:</PanelNote>
+          {balance.overrides.map((o) => (
+            <PanelNote key={o.mod}>{overrideLine(o)}</PanelNote>
+          ))}
+        </div>
+      )}
       {balance.shipped_over?.length > 0 && (
         <p className="banner banner-warning">
           Shipped XML alone uses the budget, so Zedstead scales nothing of theirs:{' '}
@@ -95,9 +110,16 @@ export function BalanceDetails({ balance, ticked, onTick, rowsTitle = 'Loot poin
           <DataTable columns={CHANGE_COLUMNS} rows={balance.vanilla_raise} rowKey={changeKey} />
         </>
       )}
-      {balance.settings?.scope === 'report_only' && (balance.changes?.length > 0 || balance.vanilla_raise?.length > 0) && (
+      {balance.settings?.scope === 'report_only' && (balance.changes?.length > 0 || balance.vanilla_raise?.length > 0) && !balance.writes && (
         <PanelNote warn>The setting is report only: these are suggestions, and nothing of them is written.</PanelNote>
       )}
+      {(() => {
+        // Report-only files beside written ones: an override on either side.
+        const files = (balance.report_only || []).filter((id) => balance.changes?.some((c) => c.file_id === id))
+        return balance.writes && files.length > 0 ? (
+          <PanelNote warn>These files are report only, so their changes are suggestions and are not written: {files.join(', ')}.</PanelNote>
+        ) : null
+      })()}
       {balance.edited?.length > 0 && (
         <div className="loot-balance-edited">
           <PanelNote>

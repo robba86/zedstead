@@ -534,9 +534,9 @@ def balance(
     """Scale the nominal and min of *files*' entries so that the mode's cap
     holds per key (plans/96 step 2), and say why for each change.
 
-    ``over`` lists the keys where *files*, as they start, ask for more than
-    their own settings allow: a ``per_mod`` file over its share, or a shared
-    pool over the smallest budget in it. *every_key* adds, under the
+    ``over`` lists the keys where this balance acts on *files* as they
+    start: a ``per_mod`` file over its own share, a shared pool file it
+    scales, or a ``raise_vanilla`` raise. *every_key* adds, under the
     balance's ``shared_budget``, every other key of the map where the mods
     already pass the budget (the Doctor's measure, `doctor_summary`).
 
@@ -587,8 +587,6 @@ def balance(
     want: dict[tuple[str, Key], float] = {}
     weight: dict[tuple[str, Key], float] = {}
     fixed: dict[Key, float] = {}
-    # Everything a file places per key, author values included (``over``).
-    placed: dict[tuple[str, Key], float] = {}
     for f, rows in per_file:
         keep_authored = own_settings[f.file_id].author_values == "keep_and_warn"
         for el, info, nom, _ in rows:
@@ -599,7 +597,6 @@ def balance(
                 keys.add(key)
                 on_key.setdefault(key, set()).add(f.file_id)
                 share = nom / len(item_k)
-                placed[(f.file_id, key)] = placed.get((f.file_id, key), 0.0) + share
                 if keep_authored and info.name in f.authored:
                     fixed[key] = fixed.get(key, 0.0) + share
                     continue
@@ -626,7 +623,7 @@ def balance(
                 continue
             if wanted > 0:
                 factor[(fid, key)] = min(1.0, own_share[fid] * cap[key] / wanted)
-            if cap[key] and placed.get((fid, key), 0.0) > own_share[fid] * cap[key] + 0.5:
+            if cap[key] and wanted > own_share[fid] * cap[key] + 0.5:
                 over.add(key)
         # shared_budget: the files in that mode share one pool. The files of
         # this balance in another mode take their room first, at what they
@@ -634,8 +631,6 @@ def balance(
         pool = [fid for fid in members if own_settings[fid].mode == "shared_budget"]
         if not pool:
             continue
-        if cap[key] and d.shipped + d.auto > min(own_share[fid] for fid in pool) * cap[key] + 0.5:
-            over.add(key)
         outside = sum(
             want.get((fid, key), 0.0) * factor.get((fid, key), 1.0)
             for fid in members if fid not in pool
@@ -644,7 +639,8 @@ def balance(
         # Each pool file measures the room against its own budget, so a file
         # whose override has a larger share gets a larger part.
         room = {fid: own_share[fid] * cap[key] - taken for fid in pool}
-        budget = min(own_share[fid] for fid in pool) * cap[key]
+        # The pool's limit: the largest budget among its files.
+        budget = max(own_share[fid] for fid in pool) * cap[key]
         if d.shipped >= budget and d.shipped > 0:
             shipped_over.append({
                 "key": list(key), "label": key_label(key), "shipped": round(d.shipped),
@@ -660,12 +656,17 @@ def balance(
         if kept:
             raise_keys[key] = sum(want[(fid, key)] for fid in kept)
             raise_share[key] = min(own_share[fid] for fid in kept)
+            over.add(key)
         kept_want = raise_keys.get(key, 0.0)
         scaled = [fid for fid in wanting if fid not in kept]
         total_weight = sum(weight.get((fid, key), 0.0) for fid in scaled) or 1.0
         for fid in scaled:
             alloc = max(room[fid] - kept_want, 0.0) * weight.get((fid, key), 0.0) / total_weight
             factor[(fid, key)] = min(1.0, alloc / want[(fid, key)])
+            # ``over`` is exactly where this scales a file (beyond rounding),
+            # so the Doctor and a rebalance never disagree.
+            if want[(fid, key)] > alloc + 0.5:
+                over.add(key)
 
     changes: list[Change] = []
     over_budget: list[dict] = []
@@ -1333,7 +1334,8 @@ def doctor_summary(config) -> dict:
     measured against its own saved budget and mode, as a rebalance measures
     it. It lists a key when shipped XML alone uses the budget, when an
     author's values stay over it, when a ``per_mod`` file passes its share,
-    or when a shared pool of mods passes its budget. A key with no loot
+    or where a rebalance would scale a file of a shared pool (`balance`'s
+    ``over``), so the row warns exactly where a rebalance would act. A key with no loot
     point is left out: what spawns there comes from elsewhere (dynamic
     events), so it has no budget to break. Raises `ValueError` when the
     map's loot files are unusable.

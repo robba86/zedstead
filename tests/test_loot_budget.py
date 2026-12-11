@@ -609,6 +609,33 @@ def test_doctor_summary_measures_a_mod_against_its_own_override(big, monkeypatch
     assert summary["over"] == ["Military / weapons"] and "would be rescaled" in summary["offer"]
 
 
+def _guns(*items):
+    return "<types>" + "".join(
+        f'<type name="{n}"><nominal>{nom}</nominal><min>1</min><category name="weapons"/>'
+        '<usage name="Military"/></type>' for n, nom in items
+    ) + "</types>"
+
+
+@pytest.mark.parametrize("b_nominal,acts", [(20, False), (40, True)])
+def test_doctor_follows_the_rebalance_in_a_pool_of_25_and_15_percent(big, monkeypatch, b_nominal, acts):
+    """One mod on the instance's 25 % and one with a 15 % override share the
+    pool of Military / weapons (501 points, 7 shipped). With B at 20 every
+    file fits its part of the room (A 78.8 of 118.25 by weight 2 of 3, B
+    22.7 of 68.15), so the rebalance leaves the row as it is and the Doctor
+    stays quiet, although the mods pass 15 %. With B at 40 the rebalance
+    scales B, and the Doctor warns, although the mods stay under 25 %."""
+    config = _config_on(big, monkeypatch)
+    monkeypatch.setattr(lb, "_workshop_ids", lambda config: {})
+    _write_auto(config, "auto-a", _guns(("A_Gun", 30), ("A_Rifle", 30)))
+    _write_auto(config, "auto-b", _guns(("B_Gun", b_nominal)))
+    lb.set_override("@auto-b", {"percent": "15"}, manual_dir=config.paths.custom_xml_dir)
+    result = lb.rebalance_all(config)
+    summary = lb.doctor_summary(config)
+    assert bool(result.changes) is acts
+    assert summary["over"] == (["Military / weapons"] if acts else [])
+    assert bool(summary["offer"]) is acts
+
+
 def test_the_doctor_row_warns_over_the_budget_and_lists_offers(monkeypatch):
     from app.commands import doctor
     from app.modmgr import modlist

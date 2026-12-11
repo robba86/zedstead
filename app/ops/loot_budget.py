@@ -1052,6 +1052,23 @@ def override_for(mod_name: str, workshop_id: str = "", *, manual_dir: Path) -> d
     return _override_in(load_overrides(manual_dir=manual_dir), mod_name, workshop_id)
 
 
+#: The answers an override may hold beside the six settings.
+ANSWER_KEYS = ("rarity", "weights")
+
+
+def with_answers(values: dict | None, answers: dict | None) -> dict:
+    """*values* (an override's settings) with *answers*' ``rarity`` and
+    ``weights`` on top, as Save as this mod's override and ``--save-override``
+    store them. A saved answer stays when the questions setting changes, and
+    counts only under its own setting (`_file_settings`, the preview)."""
+    out = dict(values or {})
+    for key in ANSWER_KEYS:
+        value = (answers or {}).get(key)
+        if value not in (None, "", {}):
+            out[key] = value
+    return out
+
+
 def _clean_weights(value) -> dict[str, float]:
     """The ``sliders`` weights as ``{category: weight}``, each from 0 to 5. Raises `OverridesError` on anything else."""
     if not isinstance(value, dict):

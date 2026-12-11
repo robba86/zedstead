@@ -55,7 +55,10 @@ const RARITY_LABELS = { common: 'Common', uncommon: 'Uncommon', rare: 'Rare' }
 // One mod whose saved override a rebalance used (`BalanceResult.overrides`):
 // its name, its files and its settings, with a saved rarity or weights.
 function overrideLine(o) {
-  const answer = o.rarity ? ` Rarity: ${RARITY_LABELS[o.rarity] ?? o.rarity}.` : o.weights ? ' Its saved category weights.' : ''
+  const shares = Object.entries(o.weights || {})
+    .map(([c, w]) => `${c.charAt(0).toUpperCase() + c.slice(1)} ${Math.round(Number(w) * 100)} %`)
+    .join(', ')
+  const answer = o.rarity ? ` Rarity: ${RARITY_LABELS[o.rarity] ?? o.rarity}.` : shares ? ` Category shares: ${shares}.` : ''
   return `${o.mod} (${o.file_ids.join(', ')}): ${settingsLine(o.settings)}${answer}`
 }
 
@@ -161,6 +164,8 @@ export function BalanceOverrides({ preview, request, onRequest }) {
   const instance = preview.instance_settings || {}
   const override = request.override ?? preview.stored_override ?? {}
   const answers = request.answers || {}
+  // The slider values: this run's, else the ones saved with the override.
+  const weights = answers.weights || override.weights || {}
   const effective = preview.balance?.settings || instance
   const setOverride = (key, value) => {
     const next = { ...override }
@@ -211,11 +216,11 @@ export function BalanceOverrides({ preview, request, onRequest }) {
               <RangeField
                 field={WEIGHT_FIELD}
                 scale={WEIGHT_SCALE}
-                value={answers.weights?.[c] ?? 1}
+                value={weights[c] ?? 1}
                 edited
                 onChange={(v) => {
                   const n = Number(v)
-                  onRequest({ ...request, answers: { ...answers, weights: { ...(answers.weights || {}), [c]: Number.isFinite(n) ? n : 1 } } })
+                  onRequest({ ...request, answers: { ...answers, weights: { ...weights, [c]: Number.isFinite(n) ? n : 1 } } })
                 }}
                 tooltip={`The share of the budget this mod's ${c} items get.`}
               />
@@ -225,7 +230,7 @@ export function BalanceOverrides({ preview, request, onRequest }) {
       <Switch
         checked={!!request.save_override}
         onChange={(on) => onRequest({ ...request, override, save_override: on })}
-        help="Store these values for this mod, so its next Auto configure and every rebalance preview of it start from them. Off: they count for this run only."
+        help="Store these values and your answers for this mod, so its next Auto configure and every rebalance of it start from them. Off: they count for this run only."
       >
         Save as this mod's override
       </Switch>

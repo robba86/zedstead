@@ -667,3 +667,57 @@ def test_cli_prints_the_balance_and_rebalances(sample_config, loot_mission, monk
     assert out.exit_code == 0 and "Nothing to rescale." in out.output
     out = runner.invoke(mods_cmd.mods_group, ["xml-rebalance", "--undo"])
     assert out.exit_code == 0 and "auto-invented-guns" in out.output
+
+
+# ── Saved answers (plans/96 decision 19 follow-up, 2026-12-11) ───────────
+
+
+def test_with_answers_keeps_only_given_answers():
+    from app.ops import loot_budget
+
+    assert loot_budget.with_answers({"percent": "40"}, {"rarity": "rare", "weights": {}}) == {
+        "percent": "40", "rarity": "rare",
+    }
+    assert loot_budget.with_answers(None, None) == {}
+
+
+def test_web_save_override_keeps_the_answers_and_reads_them_back(app_and_config, sample_config, loot_mission, monkeypatch):  # noqa: F811
+    from app.ops import loot_budget
+
+    monkeypatch.setattr("app.modmgr.workshop_api.get_public_description", _no_workshop)
+    sample_config.loot_questions = "one_question"
+    manual = sample_config.paths.custom_xml_dir
+    with TestClient(app_and_config) as client:
+        _login(client)
+        resp = client.post(f"/api/mods/{MOD}/xml/auto-config/preview", json={
+            "override": {"percent": "40"}, "answers": {"rarity": "uncommon", "weights": {"weapons": 0.5}},
+            "save_override": True,
+        })
+        assert resp.status_code == 200, resp.text
+        assert loot_budget.override_for(MOD, manual_dir=manual) == {
+            "percent": "40", "rarity": "uncommon", "weights": {"weapons": 0.5},
+        }
+        # The next preview starts from the saved answer.
+        again = client.post(f"/api/mods/{MOD}/xml/auto-config/preview", json={}).json()
+        assert again["rarity"] == "uncommon" and again["stored_override"]["rarity"] == "uncommon"
+
+
+def test_cli_save_override_keeps_the_rarity_and_an_earlier_answer(sample_config, loot_mission, monkeypatch):
+    from click.testing import CliRunner
+
+    from app.commands import mods as mods_cmd
+    from app.ops import loot_budget
+
+    monkeypatch.setattr("app.modmgr.workshop_api.get_public_description", _no_workshop)
+    monkeypatch.setattr(mods_cmd.DayzConfig, "load", classmethod(lambda cls, *a, **k: sample_config))
+    manual = sample_config.paths.custom_xml_dir
+    loot_budget.set_override(MOD, {"weights": {"weapons": 0.5}}, manual_dir=manual)
+    out = CliRunner().invoke(mods_cmd.mods_group, [
+        "xml-autoconfig", MOD, "--dry-run", "--budget", "40", "--rarity", "rare", "--save-override",
+    ])
+    assert out.exit_code == 0, out.output
+    assert loot_budget.override_for(MOD, manual_dir=manual) == {
+        "percent": "40", "rarity": "rare", "weights": {"weapons": 0.5},
+    }
+    # Under the automatic questions setting the saved rarity stays but is not used.
+    assert mod_autoconfig.build(sample_config, MOD, fetch_description=_no_workshop).rarity == ""

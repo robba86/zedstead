@@ -748,8 +748,16 @@ def _autoconfig_balance(config, name: str, body: ModAutoConfigRequest | None) ->
     if body is None:
         return {}
     if body.save_override:
+        manual_dir = config.paths.custom_xml_dir
+        values = body.override
+        if values is None:
+            from app.modmgr import modlist
+
+            values = loot_budget.override_for(name, modlist.workshop_ids(config).get(name, ""), manual_dir=manual_dir)
         try:
-            loot_budget.set_override(name, body.override or {}, manual_dir=config.paths.custom_xml_dir)
+            # The answers are saved with it, and read back as the next
+            # preview's starting answers (`mod_autoconfig._balance_preview`).
+            loot_budget.set_override(name, loot_budget.with_answers(values, body.answers), manual_dir=manual_dir)
         except loot_budget.OverridesError as e:
             raise HTTPException(status_code=400, detail=str(e)) from None
     return {"override": body.override, "answers": body.answers}

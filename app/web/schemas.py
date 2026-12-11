@@ -164,7 +164,7 @@ class ModAutoConfigRequest(BaseModel):
     and the loot balance for this mod (plans/96): ``override`` replaces the
     instance's settings for this run (None: the stored override), ``answers``
     holds the ``rarity`` or category ``weights``, and ``save_override`` stores
-    ``override`` for the mod."""
+    ``override`` with those answers for the mod."""
 
     split_nominal: bool = True
     guess_category: bool = True

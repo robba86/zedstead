@@ -851,7 +851,8 @@ def mods_rollback(do_restore: bool, do_discard: bool):
               help="Workshop values over the budget (default: loot_author_values).")
 @click.option("--rarity", type=click.Choice(["common", "uncommon", "rare"]),
               help="How common the mod's loot is, with loot_questions one_question.")
-@click.option("--save-override", is_flag=True, help="Keep the balance flags above as this mod's override.")
+@click.option("--save-override", is_flag=True,
+              help="Keep the balance flags above and --rarity as this mod's override.")
 def xml_autoconfig(name, dry_run, no_split, no_category, no_starter, balance_mode, budget, balance_scope,
                    author_values, rarity, save_override):
     """Write types.xml entries for a mod that ships no XML (Auto configure).
@@ -879,12 +880,19 @@ def xml_autoconfig(name, dry_run, no_split, no_category, no_starter, balance_mod
         )
         flags = {"mode": balance_mode, "percent": budget, "scope": balance_scope, "author_values": author_values}
         flags = {k: v for k, v in flags.items() if v}
+        manual_dir = config.paths.custom_xml_dir
+        ids = modlist.workshop_ids(config)
         if save_override:
-            loot_budget.set_override(name, flags, manual_dir=config.paths.custom_xml_dir)
+            # The flags replace the stored settings; a saved answer stays
+            # unless --rarity gives a new one.
+            stored = loot_budget.override_for(name, ids.get(name, ""), manual_dir=manual_dir)
+            kept = {k: stored[k] for k in loot_budget.ANSWER_KEYS if k in stored}
+            loot_budget.set_override(
+                name, loot_budget.with_answers({**kept, **flags}, {"rarity": rarity}), manual_dir=manual_dir
+            )
         override = None
         if flags:
-            ids = modlist.workshop_ids(config)
-            stored = loot_budget.override_for(name, ids.get(name, ""), manual_dir=config.paths.custom_xml_dir)
+            stored = loot_budget.override_for(name, ids.get(name, ""), manual_dir=manual_dir)
             override = {**stored, **flags}
         preview = mod_autoconfig.build(
             config, name, options=options, override=override,
@@ -941,7 +949,9 @@ def _print_balance(balance: dict | None) -> None:
     s = balance["settings"]
     console.print(f"Loot balance: {_settings_words(s)}.", markup=False)
     for o in balance.get("overrides", []):
-        answers = f", rarity {o['rarity']}" if o.get("rarity") else (", category weights" if o.get("weights") else "")
+        answers = f", rarity {o['rarity']}" if o.get("rarity") else ""
+        if o.get("weights"):
+            answers = ", " + ", ".join(f"{c} {round(float(w) * 100)} %" for c, w in sorted(o["weights"].items()))
         console.print(
             f"  {o['mod']} uses its own override ({', '.join(o['file_ids'])}): "
             f"{_settings_words(o['settings'])}{answers}.", markup=False,

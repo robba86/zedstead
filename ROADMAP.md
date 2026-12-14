@@ -77,6 +77,8 @@ A bug that breaks a server or loses data does not wait for this list: report it 
 67. R69 **A hand-placed mod folder survives `zsm mods copy`**
 68. R70 **Starting gear for new players**
 69. R71 **Links from a mod's page to what the mod changes**
+70. R72 **Video guides linked in the app**
+71. R73 **Guided view for spawn events in the Map Editor**
 
 ## Not planned
 

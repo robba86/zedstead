@@ -68,10 +68,12 @@ function bestUnit(seconds) {
 }
 
 // The same choice among *units*, whose smallest is the file's own unit (1).
+// A comma list ("15,10,5" restart warning minutes) takes the largest unit
+// that shows every entry as a whole number.
 function bestOf(units, amount) {
-  const n = Number(amount)
-  if (!Number.isFinite(n) || n === 0) return 1
-  return (units.find((u) => n % u.value === 0) || units[units.length - 1]).value
+  const ns = String(amount ?? '').split(',').map((p) => Number(p.trim()))
+  if (ns.some((n) => !Number.isFinite(n)) || ns.every((n) => n === 0)) return 1
+  return (units.find((u) => ns.every((n) => n % u.value === 0)) || units[units.length - 1]).value
 }
 
 // "80 h", "30 min", "at once" for 0: a duration in a summary line.
@@ -94,6 +96,8 @@ export function durationText(seconds) {
 // `defaultHint` (seconds) is UnitInput's Default pill, shown in the unit
 // picked, and `inputProps` go to the box (a tooltip). FormEditor uses it for
 // every field whose unit is seconds.
+// A comma list (restart_warning_minutes, an int_list) converts entry by entry,
+// so "2,1" typed in hours is saved as 120,60 minutes, not as 2,1 (2026-12-14).
 export function DurationField({ value, onChange, disabled, label, whole = true, base = 1, defaultHint, inputProps }) {
   // Each unit as a count of the file's unit (hours = 60 when the file keeps minutes).
   const units = useMemo(
@@ -117,11 +121,17 @@ export function DurationField({ value, onChange, disabled, label, whole = true, 
 
   function type(next) {
     setText(next)
-    const trimmed = next.trim()
-    const n = Number(trimmed)
-    // Text that is not a number goes on as typed, so the save names the field.
-    const scaled = whole ? Math.round(n * unit) : Number((n * unit).toFixed(6))
-    const seconds = trimmed === '' ? '' : Number.isFinite(n) ? String(scaled) : next
+    // Each comma-separated entry in the file's unit, or null for one that is
+    // not a number. Text with such an entry goes on as typed, so the save
+    // names the field. An empty entry (a list half typed, "15,") stays empty.
+    const scaled = next.split(',').map((part) => {
+      const t = part.trim()
+      const n = Number(t)
+      if (t === '') return ''
+      if (!Number.isFinite(n)) return null
+      return String(whole ? Math.round(n * unit) : Number((n * unit).toFixed(6)))
+    })
+    const seconds = next.trim() === '' ? '' : scaled.includes(null) ? next : scaled.join(',')
     sent.current = seconds
     onChange(seconds)
   }
@@ -150,18 +160,21 @@ export function DurationField({ value, onChange, disabled, label, whole = true, 
           // The box keeps its seconds: 80 hours becomes 4800 minutes.
           const u = Number(v)
           setUnit(u)
-          const n = Number(value)
-          if (Number.isFinite(n) && String(value).trim() !== '') setText(show(value, u))
+          const ns = String(value ?? '').split(',').map((p) => Number(p.trim()))
+          if (ns.every((n) => Number.isFinite(n)) && String(value).trim() !== '') setText(show(value, u))
         }}
       />
     </span>
   )
 }
 
+// *seconds* (in the file's unit) as the box shows it in *unit*; a comma list
+// entry by entry, and text that is not a number as it is.
 function show(seconds, unit) {
-  const n = Number(seconds)
-  if (String(seconds).trim() === '' || !Number.isFinite(n)) return String(seconds ?? '')
-  return String(Math.round((n / unit) * 100) / 100)
+  const parts = String(seconds ?? '').split(',')
+  const ns = parts.map((p) => Number(p.trim()))
+  if (String(seconds ?? '').trim() === '' || ns.some((n, i) => parts[i].trim() === '' || !Number.isFinite(n))) return String(seconds ?? '')
+  return ns.map((n) => String(Math.round((n / unit) * 100) / 100)).join(',')
 }
 
 // A part's flags as switches with sentence labels. `items` is

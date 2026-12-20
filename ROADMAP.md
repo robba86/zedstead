@@ -81,6 +81,7 @@ A bug that breaks a server or loses data does not wait for this list: report it 
 71. R73 **Guided view for spawn events in the Map Editor**
 72. R74 **Own place names as their own row in Locations**
 73. R75 **Saving types.xml offers to change related items too**: a dialog asks, for example, about ammo and magazines when a weapon changes, or car parts when the number of cars changes
+74. R76 **A clearer install count question in the setup wizard**: it says why the count helps the project and what is sent, and the default stays no
 
 ## Not planned
 

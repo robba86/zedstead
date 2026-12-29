@@ -11,8 +11,9 @@ $Branch     = 'main'
 
 # The ZEDSTEAD logo in the web UI's accent blue (#5b8cff, webui/src/index.css)
 # with "SERVER MANAGER" below it. A console without escape codes gets plain
-# blue. install.sh and install.bat carry the same rows
-# (tests/test_install_banner.py).
+# blue. So does redirected output: SupportsVirtualTerminal describes the console,
+# and PowerShell ISE prints the codes of a child powershell as text.
+# install.sh and install.bat carry the same rows (tests/test_install_banner.py).
 $BannerRows = @(
     '   _____    ______  ____   _____  ______  ______  ___     ____'
     '  /__  /   / ____/ / __ \ / ___/ /_  __/ / ____/ /   |   / __ \'
@@ -22,7 +23,7 @@ $BannerRows = @(
 )
 Write-Host ''
 foreach ($Row in $BannerRows) {
-    if ($Host.UI.SupportsVirtualTerminal) {
+    if ($Host.UI.SupportsVirtualTerminal -and -not [Console]::IsOutputRedirected) {
         Write-Host "$([char]27)[38;2;91;140;255m$Row$([char]27)[0m"
     } else {
         Write-Host -ForegroundColor Blue $Row
@@ -34,6 +35,18 @@ Write-Host ''
 Write-Host '[zsm installer (uv)]'
 Write-Host ''
 
+# PowerShell ISE has no console for the keyboard. A child powershell there waits
+# forever for a key that cannot arrive, and ISE itself turns the progress text
+# that uv and git write to stderr into errors. Piped input still works.
+$InIse = $Host.Name -eq 'Windows PowerShell ISE Host'
+if ($InIse -or ([Console]::IsOutputRedirected -and -not [Console]::IsInputRedirected)) {
+    Write-Host '[ERROR] This window cannot answer the questions of the installer.'
+    Write-Host '  PowerShell ISE is one such window. Nothing was installed.'
+    Write-Host '  Open Command Prompt, PowerShell or Windows Terminal and run the same command there.'
+    return
+}
+
+# Ask a yes/no question. One key answers it, or one line when the input is piped.
 function Read-YesNoKey {
     param([string]$Prompt, [bool]$DefaultYes = $true)
     Write-Host -NoNewline "$Prompt "

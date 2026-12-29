@@ -1,6 +1,6 @@
 """zsm — DayZ server management CLI."""
 
-__version__ = "0.39.2"
+__version__ = "0.39.3"
 
 # Bohemia Interactive's own wording, word for word. The same text
 # stands in webui/src/legal.js, README.md and THIRD_PARTY_NOTICES.md.

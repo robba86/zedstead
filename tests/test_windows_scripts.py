@@ -77,3 +77,15 @@ def test_the_powershell_uninstaller_does_the_same():
 def test_both_uninstallers_delete_the_config_only_for_the_typed_word():
     assert 'if /i "!ANSWER!"=="delete" (' in _read("uninstall.bat")
     assert "-eq 'delete'" in _read("uninstall.ps1")
+
+
+def test_the_powershell_installer_stops_where_no_key_can_be_read():
+    """PowerShell ISE cannot send a key, so the check comes before the first question."""
+    text = _read("install.ps1")
+    guard = text.index("[Console]::IsOutputRedirected -and -not [Console]::IsInputRedirected")
+    assert "Windows PowerShell ISE Host" in text[:guard]
+    assert guard < text.index("if (-not (Read-YesNoKey")
+
+
+def test_the_powershell_logo_has_no_escape_codes_in_redirected_output():
+    assert "SupportsVirtualTerminal -and -not [Console]::IsOutputRedirected" in _read("install.ps1")

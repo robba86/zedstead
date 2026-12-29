@@ -1,0 +1,1 @@
+import{Gn as e,Or as t,yr as n}from"./index-B2V2vfl5.js";var r=e();function i({action:e=`view`}){return r.jsx(e===`edit`?t:n,{className:`file-icon`,"aria-hidden":`true`})}export{i as t};

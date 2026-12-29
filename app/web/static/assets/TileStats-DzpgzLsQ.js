@@ -1,0 +1,1 @@
+import{Gn as e}from"./index-B2V2vfl5.js";var t=e();function n({items:e}){return t.jsx(`div`,{className:`tile-stats`,children:e.map(e=>t.jsxs(`div`,{className:`tile-stat`,children:[t.jsx(`span`,{className:`tile-stat-value${e.tone?` tile-stat-${e.tone}`:``}`,children:e.value}),t.jsx(`span`,{className:`tile-stat-label`,children:e.label})]},e.label))})}export{n as t};

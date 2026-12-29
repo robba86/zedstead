@@ -1,0 +1,2 @@
+import{Gn as e}from"./index-B2V2vfl5.js";var t=e();function n({text:e}){let n=String(e??``).split(`
+`);return t.jsx(`pre`,{className:`diff-view`,children:n.map((e,n)=>t.jsx(`span`,{className:`diff-line ${e.startsWith(`+++`)||e.startsWith(`---`)||e.startsWith(`\\`)?`diff-meta`:e.startsWith(`@@`)?`diff-hunk`:e.startsWith(`+`)?`diff-add`:e.startsWith(`-`)?`diff-del`:`diff-ctx`}`,children:e||` `},n))})}export{n as t};

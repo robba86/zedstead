@@ -1,0 +1,1 @@
+import{Gn as e,nn as t,qr as n}from"./index-B2V2vfl5.js";var r=e();function i({text:e,known:i}){return String(e??``).split(/(@[A-Za-z0-9_.\-]+)/g).map((e,a)=>e.startsWith(`@`)&&i.has(e)?r.jsx(n,{className:`mod-link`,to:t(e),children:e},a):r.jsx(`span`,{children:e},a))}export{i as t};

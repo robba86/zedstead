@@ -1,0 +1,1 @@
+import{$r as e,Jr as t,Zr as n,ni as r}from"./index-B2V2vfl5.js";var i=r(e(),1);function a(e){let[r]=n(),a=t(),o=r.get(`q`)||``,s=a.state?.searchStamp,c=i.useRef({q:o,stamp:s}),l=i.useRef(e);l.current=e,i.useEffect(()=>{let e=c.current;c.current={q:o,stamp:s};let t=s!==void 0&&s!==e.stamp,n=o!==e.q&&o!==``;(t||n)&&l.current(o)},[o,s])}export{a as t};

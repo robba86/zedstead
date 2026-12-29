@@ -1,0 +1,1 @@
+import{Gn as e}from"./index-B2V2vfl5.js";var t=e();function n({active:e=!1,children:n}){return t.jsx(`div`,{className:e?`state-notice is-active`:`state-notice`,children:n})}export{n as t};

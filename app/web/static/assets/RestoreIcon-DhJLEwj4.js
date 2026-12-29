@@ -1,0 +1,1 @@
+import{Gn as e,q as t}from"./index-B2V2vfl5.js";var n=e();function r(e){return n.jsx(t,{strokeWidth:1.5,"aria-hidden":`true`,...e})}export{r as t};

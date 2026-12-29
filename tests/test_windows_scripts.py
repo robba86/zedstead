@@ -89,3 +89,14 @@ def test_the_powershell_installer_stops_where_no_key_can_be_read():
 
 def test_the_powershell_logo_has_no_escape_codes_in_redirected_output():
     assert "SupportsVirtualTerminal -and -not [Console]::IsOutputRedirected" in _read("install.ps1")
+
+
+def test_the_powershell_installer_explains_a_failed_uv_download():
+    """A failed download gives advice and stops before anything runs."""
+    text = _read("install.ps1")
+    download = text.index("$UvInstaller = Invoke-RestMethod")
+    run = text.index("[scriptblock]::Create($UvInstaller)")
+    handler = text[download:run]
+    assert "} catch {" in handler
+    assert "ipconfig /flushdns" in handler
+    assert "return" in handler

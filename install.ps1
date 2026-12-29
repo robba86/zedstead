@@ -76,7 +76,18 @@ if (-not (Read-YesNoKey 'This will install Zedstead (zsm) and its dependencies. 
 $uvCmd = Get-Command uv -ErrorAction SilentlyContinue
 if (-not $uvCmd) {
     Write-Host 'Installing uv...'
-    & ([scriptblock]::Create((Invoke-RestMethod 'https://astral.sh/uv/install.ps1')))
+    # Only the download is inside the try, so an error in uv's own installer
+    # keeps its own text.
+    try {
+        $UvInstaller = Invoke-RestMethod 'https://astral.sh/uv/install.ps1'
+    } catch {
+        Write-Host '[ERROR] Could not download uv from astral.sh.'
+        Write-Host "  $($_.Exception.Message)"
+        Write-Host '  Check your internet connection. If it works, run this and try again:'
+        Write-Host '    ipconfig /flushdns'
+        return
+    }
+    & ([scriptblock]::Create($UvInstaller))
 
     # Add uv default install location to PATH for this session
     $env:Path = "$env:USERPROFILE\.local\bin;$env:Path"
